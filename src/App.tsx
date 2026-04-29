@@ -48,6 +48,18 @@ import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval, parseISO
 import { id } from 'date-fns/locale';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { 
+  collection, 
+  onSnapshot, 
+  addDoc, 
+  updateDoc, 
+  deleteDoc, 
+  doc, 
+  query, 
+  orderBy,
+  serverTimestamp 
+} from 'firebase/firestore';
+import { db } from './firebase';
 
 // --- Utilities ---
 function cn(...inputs: ClassValue[]) {
@@ -100,9 +112,39 @@ const EXPENSE_CATEGORIES = [
 ];
 
 const STORAGE_KEYS = {
-  AUTH: 'poultry_auth_v2',
-  TRANSACTIONS: 'poultry_transactions_v2'
+  AUTH: 'poultry_auth_v2'
 };
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+  }
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: 'guest', // Using custom auth logic for now
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 // --- Dummy Data ---
 const generateDummyData = (): Transaction[] => {
@@ -125,11 +167,12 @@ ChartJS.register(
 
 // --- Components ---
 
-const Sidebar = ({ activeTab, setActiveTab, user, onLogout }: { 
+const Sidebar = ({ activeTab, setActiveTab, user, onLogout, onOpenLogin }: { 
   activeTab: string, 
   setActiveTab: (tab: string) => void, 
-  user: UserAccount, 
-  onLogout: () => void 
+  user: UserAccount | null, 
+  onLogout: () => void,
+  onOpenLogin: () => void
 }) => {
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -170,22 +213,28 @@ const Sidebar = ({ activeTab, setActiveTab, user, onLogout }: {
         </div>
 
         <div className="mt-auto p-6 border-t border-white/10">
-          <div className="flex items-center gap-3 mb-4 px-2">
-            <div className="w-8 h-8 bg-secondary rounded-full flex items-center justify-center border border-white/20">
-              <User className="w-4 h-4 text-white" />
-            </div>
-            <div className="overflow-hidden">
-              <p className="text-xs font-bold truncate leading-none mb-1">{user.name}</p>
-              <p className="text-[10px] text-white/50 uppercase tracking-wider">{user.role}</p>
-            </div>
-          </div>
-          <button 
-            onClick={onLogout}
-            className="w-full flex items-center gap-3 px-4 py-2 text-white/70 hover:bg-red-500/20 hover:text-red-100 rounded-lg transition-colors text-sm font-bold"
-          >
-            <LogOut className="w-4 h-4" />
-            Keluar
-          </button>
+          {user ? (
+            <>
+              <div className="flex items-center gap-3 mb-4 px-2">
+                <div className="w-8 h-8 bg-secondary rounded-full flex items-center justify-center border border-white/20">
+                  <User className="w-4 h-4 text-white" />
+                </div>
+                <div className="overflow-hidden">
+                  <p className="text-xs font-bold truncate leading-none mb-1">{user.name}</p>
+                  <p className="text-[10px] text-white/50 uppercase tracking-wider">{user.role}</p>
+                </div>
+              </div>
+              <button 
+                onClick={onLogout}
+                className="w-full flex items-center gap-3 px-4 py-2 text-white/70 hover:bg-red-500/20 hover:text-red-100 rounded-lg transition-colors text-sm font-bold"
+              >
+                <LogOut className="w-4 h-4" />
+                Keluar
+              </button>
+            </>
+          ) : (
+            <p className="text-[10px] text-white/40 uppercase tracking-widest text-center py-4">Mode Tamu</p>
+          )}
         </div>
       </aside>
 
@@ -204,17 +253,24 @@ const Sidebar = ({ activeTab, setActiveTab, user, onLogout }: {
             <span className="text-[10px] font-bold">{item.label}</span>
           </button>
         ))}
-        <button onClick={onLogout} className="flex flex-col items-center gap-1 p-2 text-red-400">
-          <LogOut className="w-5 h-5" />
-          <span className="text-[10px] font-medium">Keluar</span>
-        </button>
+        {user ? (
+          <button onClick={onLogout} className="flex flex-col items-center gap-1 p-2 text-red-500">
+            <LogOut className="w-5 h-5" />
+            <span className="text-[10px] font-bold">Keluar</span>
+          </button>
+        ) : (
+          <button onClick={onOpenLogin} className="flex flex-col items-center gap-1 p-2 text-primary">
+            <User className="w-5 h-5" />
+            <span className="text-[10px] font-bold">Masuk</span>
+          </button>
+        )}
       </nav>
     </>
   );
 };
 
 // --- Login Page ---
-const LoginPage = ({ onLogin }: { onLogin: (user: UserAccount) => void }) => {
+const LoginModal = ({ isOpen, onClose, onLogin }: { isOpen: boolean, onClose: () => void, onLogin: (user: UserAccount) => void }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -223,26 +279,37 @@ const LoginPage = ({ onLogin }: { onLogin: (user: UserAccount) => void }) => {
     e.preventDefault();
     if (username === 'anwar' && password === 'anwar123') {
       onLogin({ username: 'anwar', role: 'admin', name: 'Anwar' });
+      onClose();
     } else if (username === 'viewer' && password === 'viewer123') {
       onLogin({ username: 'viewer', role: 'viewer', name: 'Guest Viewer' });
+      onClose();
     } else {
       setError('Username atau password salah.');
     }
   };
 
+  if (!isOpen) return null;
+
   return (
-    <div className="min-h-screen bg-primary-light flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
       <motion.div 
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8 border border-slate-200"
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8 border border-slate-200 relative"
       >
+        <button 
+          onClick={onClose}
+          className="absolute right-4 top-4 p-2 text-slate-400 hover:text-slate-600 transition-colors"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
         <div className="flex flex-col items-center text-center mb-8">
           <div className="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-primary/20">
             <TrendingUp className="text-white w-10 h-10" />
           </div>
           <h1 className="text-2xl font-bold text-primary">Elba Farm Finance</h1>
-          <p className="text-slate-500 text-sm mt-1">Manajemen Keuangan Peternakan</p>
+          <p className="text-slate-500 text-sm mt-1">Masuk untuk mengelola data</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -253,7 +320,7 @@ const LoginPage = ({ onLogin }: { onLogin: (user: UserAccount) => void }) => {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full px-4 py-3 bg-slate-50 border border-slate-200 focus:border-primary focus:ring-4 focus:ring-primary/5 rounded-xl outline-none transition-all text-sm"
-              placeholder="admin / viewer"
+              placeholder="anwar / viewer"
               required
             />
           </div>
@@ -284,12 +351,6 @@ const LoginPage = ({ onLogin }: { onLogin: (user: UserAccount) => void }) => {
             Masuk Sekarang
           </button>
         </form>
-
-        <div className="mt-8 pt-8 border-t border-emerald-100 text-center">
-          <p className="text-xs text-slate-400">
-            Lupa password? Hubungi manajemen sistem.
-          </p>
-        </div>
       </motion.div>
     </div>
   );
@@ -976,23 +1037,33 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
 
-  // Load Auth and Data
+  // Load Auth
   useEffect(() => {
     const savedAuth = localStorage.getItem(STORAGE_KEYS.AUTH);
     if (savedAuth) {
       setCurrentUser(JSON.parse(savedAuth));
     }
+  }, []);
 
-    const savedTransactions = localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
-    if (savedTransactions) {
-      setTransactions(JSON.parse(savedTransactions));
-    } else {
-      const dummy = generateDummyData();
-      setTransactions(dummy);
-      localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(dummy));
-    }
-    setIsInitializing(false);
+  // Sync Transactions
+  useEffect(() => {
+    const q = query(collection(db, 'transactions'), orderBy('date', 'desc'));
+    
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({
+        ...doc.data(),
+        id: doc.id
+      })) as Transaction[];
+      setTransactions(data);
+      setIsInitializing(false);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.GET, 'transactions');
+      setIsInitializing(false);
+    });
+
+    return () => unsubscribe();
   }, []);
 
   const handleLogin = (user: UserAccount) => {
@@ -1005,23 +1076,35 @@ export default function App() {
     localStorage.removeItem(STORAGE_KEYS.AUTH);
   };
 
-  const addTransaction = (t: Omit<Transaction, 'id'>) => {
-    const newTransaction = { ...t, id: Math.random().toString(36).substr(2, 9) };
-    const updated = [...transactions, newTransaction];
-    setTransactions(updated);
-    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
+  const addTransaction = async (t: Omit<Transaction, 'id'>) => {
+    try {
+      await addDoc(collection(db, 'transactions'), {
+        ...t,
+        createdAt: serverTimestamp()
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'transactions');
+    }
   };
 
-  const updateTransaction = (t: Transaction) => {
-    const updated = transactions.map(item => item.id === t.id ? t : item);
-    setTransactions(updated);
-    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
+  const updateTransaction = async (t: Transaction) => {
+    try {
+      const { id, ...data } = t;
+      await updateDoc(doc(db, 'transactions', id), {
+        ...data,
+        updatedAt: serverTimestamp()
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `transactions/${t.id}`);
+    }
   };
 
-  const deleteTransaction = (id: string) => {
-    const updated = transactions.filter(t => t.id !== id);
-    setTransactions(updated);
-    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
+  const deleteTransaction = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'transactions', id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `transactions/${id}`);
+    }
   };
 
   if (isInitializing) return (
@@ -1030,18 +1113,40 @@ export default function App() {
     </div>
   );
 
-  if (!currentUser) return <LoginPage onLogin={handleLogin} />;
-
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900">
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 overflow-x-hidden">
       <Sidebar 
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
-        user={currentUser} 
+        user={currentUser as any} 
         onLogout={handleLogout} 
+        onOpenLogin={() => setIsLoginModalOpen(true)}
       />
       
-      <main className="md:ml-64 p-4 md:p-8 pb-24 md:pb-8 transition-all">
+      <main className="md:ml-64 p-4 md:p-8 pb-24 md:pb-8 transition-all relative">
+        {/* Global Header for Login (Top Right) */}
+        <div className="hidden md:flex justify-end mb-6">
+          {!currentUser ? (
+            <button 
+              onClick={() => setIsLoginModalOpen(true)}
+              className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 rounded-xl font-bold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20"
+            >
+              <User className="w-4 h-4" />
+              Masuk
+            </button>
+          ) : (
+            <div className="flex items-center gap-3 bg-white px-4 py-1.5 rounded-full border border-slate-200 shadow-sm">
+              <div className="text-right">
+                <p className="text-[10px] font-bold text-slate-900 leading-none">{currentUser.name}</p>
+                <p className="text-[8px] text-slate-400 uppercase tracking-widest">{currentUser.role}</p>
+              </div>
+              <div className="w-8 h-8 bg-primary-light rounded-full flex items-center justify-center text-primary font-bold text-xs border border-primary/10">
+                {currentUser.name.charAt(0)}
+              </div>
+            </div>
+          )}
+        </div>
+
         <header className="flex items-center justify-between mb-8 md:hidden">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 bg-emerald-600 rounded-lg flex items-center justify-center">
@@ -1049,9 +1154,14 @@ export default function App() {
             </div>
             <h1 className="text-lg font-bold tracking-tight">Elba Farm Finance</h1>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-white px-2 py-1 rounded-md border border-slate-100">{currentUser.name}</span>
-          </div>
+          {!currentUser && (
+            <button 
+              onClick={() => setIsLoginModalOpen(true)}
+              className="text-xs font-bold text-primary bg-primary-light px-3 py-1.5 rounded-lg"
+            >
+              Masuk
+            </button>
+          )}
         </header>
 
         <section>
@@ -1063,7 +1173,7 @@ export default function App() {
               onAdd={addTransaction}
               onUpdate={updateTransaction}
               onDelete={deleteTransaction}
-              canEdit={currentUser.role === 'admin'}
+              canEdit={currentUser?.role === 'admin'}
             />
           )}
           {activeTab === 'outflow' && (
@@ -1073,16 +1183,22 @@ export default function App() {
               onAdd={addTransaction}
               onUpdate={updateTransaction}
               onDelete={deleteTransaction}
-              canEdit={currentUser.role === 'admin'}
+              canEdit={currentUser?.role === 'admin'}
             />
           )}
           {activeTab === 'reports' && <ReportPage transactions={transactions} />}
         </section>
+
+        {/* Decorative Blur elements */}
+        <div className="fixed top-[-10%] right-[-10%] w-[40%] h-[40%] bg-emerald-400/5 blur-[120px] rounded-full pointer-events-none -z-10" />
+        <div className="fixed bottom-[-10%] left-[-10%] w-[30%] h-[30%] bg-blue-400/5 blur-[100px] rounded-full pointer-events-none -z-10" />
       </main>
 
-      {/* Decorative Blur elements */}
-      <div className="fixed top-[-10%] right-[-10%] w-[40%] h-[40%] bg-emerald-400/5 blur-[120px] rounded-full pointer-events-none -z-10" />
-      <div className="fixed bottom-[-10%] left-[-10%] w-[30%] h-[30%] bg-blue-400/5 blur-[100px] rounded-full pointer-events-none -z-10" />
+      <LoginModal 
+        isOpen={isLoginModalOpen} 
+        onClose={() => setIsLoginModalOpen(false)} 
+        onLogin={handleLogin} 
+      />
     </div>
   );
 }
