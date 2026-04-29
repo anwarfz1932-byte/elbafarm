@@ -100,56 +100,13 @@ const EXPENSE_CATEGORIES = [
 ];
 
 const STORAGE_KEYS = {
-  AUTH: 'poultry_auth',
-  TRANSACTIONS: 'poultry_transactions'
+  AUTH: 'poultry_auth_v2',
+  TRANSACTIONS: 'poultry_transactions_v2'
 };
 
 // --- Dummy Data ---
 const generateDummyData = (): Transaction[] => {
-  const data: Transaction[] = [];
-  const now = new Date();
-  
-  for (let i = 0; i < 4; i++) {
-    const monthDate = subMonths(now, i);
-    const dateStr = format(monthDate, 'yyyy-MM-dd');
-    
-    // Incomes
-    data.push({
-      id: `in-${i}-1`,
-      date: format(startOfMonth(monthDate), 'yyyy-MM-dd'),
-      category: 'Penjualan Ayam Potong',
-      amount: 15000000 + (Math.random() * 5000000),
-      description: `Penjualan rutin bulan ${format(monthDate, 'MMMM')}`,
-      type: TransactionType.INCOME
-    });
-    data.push({
-      id: `in-${i}-2`,
-      date: format(new Date(monthDate.getFullYear(), monthDate.getMonth(), 15), 'yyyy-MM-dd'),
-      category: 'Penjualan Telur',
-      amount: 2500000 + (Math.random() * 1000000),
-      description: `Hasil telur harian`,
-      type: TransactionType.INCOME
-    });
-
-    // Expenses
-    data.push({
-      id: `ex-${i}-1`,
-      date: format(startOfMonth(monthDate), 'yyyy-MM-dd'),
-      category: 'Pakan Ternak',
-      amount: 8000000 + (Math.random() * 2000000),
-      description: `Stok pakan bulanan`,
-      type: TransactionType.EXPENSE
-    });
-    data.push({
-      id: `ex-${ i }-2`,
-      date: format(new Date(monthDate.getFullYear(), monthDate.getMonth(), 5), 'yyyy-MM-dd'),
-      category: 'Gaji Karyawan',
-      amount: 4500000,
-      description: `Gaji 3 karyawan operasional`,
-      type: TransactionType.EXPENSE
-    });
-  }
-  return data;
+  return [];
 };
 
 // --- Chart Setup ---
@@ -1090,7 +1047,7 @@ export default function App() {
             <div className="w-8 h-8 bg-emerald-600 rounded-lg flex items-center justify-center">
               <TrendingUp className="text-white w-5 h-5" />
             </div>
-            <h1 className="text-lg font-bold tracking-tight">PoultryFinance</h1>
+            <h1 className="text-lg font-bold tracking-tight">Elba Farm Finance</h1>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-white px-2 py-1 rounded-md border border-slate-100">{currentUser.name}</span>
