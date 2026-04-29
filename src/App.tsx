@@ -48,18 +48,6 @@ import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval, parseISO
 import { id } from 'date-fns/locale';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { 
-  collection, 
-  onSnapshot, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  doc, 
-  query, 
-  orderBy,
-  serverTimestamp 
-} from 'firebase/firestore';
-import { db } from './firebase';
 
 // --- Utilities ---
 function cn(...inputs: ClassValue[]) {
@@ -112,39 +100,9 @@ const EXPENSE_CATEGORIES = [
 ];
 
 const STORAGE_KEYS = {
-  AUTH: 'poultry_auth_v2'
+  AUTH: 'poultry_auth_v2',
+  TRANSACTIONS: 'poultry_transactions_v2'
 };
-
-enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-  }
-}
-
-function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: 'guest', // Using custom auth logic for now
-    },
-    operationType,
-    path
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
 
 // --- Dummy Data ---
 const generateDummyData = (): Transaction[] => {
@@ -1039,31 +997,22 @@ export default function App() {
   const [isInitializing, setIsInitializing] = useState(true);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
 
-  // Load Auth
+  // Load Auth and Data
   useEffect(() => {
     const savedAuth = localStorage.getItem(STORAGE_KEYS.AUTH);
     if (savedAuth) {
       setCurrentUser(JSON.parse(savedAuth));
     }
-  }, []);
 
-  // Sync Transactions
-  useEffect(() => {
-    const q = query(collection(db, 'transactions'), orderBy('date', 'desc'));
-    
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id
-      })) as Transaction[];
-      setTransactions(data);
-      setIsInitializing(false);
-    }, (error) => {
-      handleFirestoreError(error, OperationType.GET, 'transactions');
-      setIsInitializing(false);
-    });
-
-    return () => unsubscribe();
+    const savedTransactions = localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+    if (savedTransactions) {
+      setTransactions(JSON.parse(savedTransactions));
+    } else {
+      const dummy = generateDummyData();
+      setTransactions(dummy);
+      localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(dummy));
+    }
+    setIsInitializing(false);
   }, []);
 
   const handleLogin = (user: UserAccount) => {
@@ -1076,35 +1025,23 @@ export default function App() {
     localStorage.removeItem(STORAGE_KEYS.AUTH);
   };
 
-  const addTransaction = async (t: Omit<Transaction, 'id'>) => {
-    try {
-      await addDoc(collection(db, 'transactions'), {
-        ...t,
-        createdAt: serverTimestamp()
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'transactions');
-    }
+  const addTransaction = (t: Omit<Transaction, 'id'>) => {
+    const newTransaction = { ...t, id: Math.random().toString(36).substr(2, 9) };
+    const updated = [...transactions, newTransaction];
+    setTransactions(updated);
+    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
   };
 
-  const updateTransaction = async (t: Transaction) => {
-    try {
-      const { id, ...data } = t;
-      await updateDoc(doc(db, 'transactions', id), {
-        ...data,
-        updatedAt: serverTimestamp()
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `transactions/${t.id}`);
-    }
+  const updateTransaction = (t: Transaction) => {
+    const updated = transactions.map(item => item.id === t.id ? t : item);
+    setTransactions(updated);
+    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
   };
 
-  const deleteTransaction = async (id: string) => {
-    try {
-      await deleteDoc(doc(db, 'transactions', id));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `transactions/${id}`);
-    }
+  const deleteTransaction = (id: string) => {
+    const updated = transactions.filter(t => t.id !== id);
+    setTransactions(updated);
+    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
   };
 
   if (isInitializing) return (
