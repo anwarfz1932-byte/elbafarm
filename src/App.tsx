@@ -1,0 +1,1131 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  LayoutDashboard, 
+  TrendingUp, 
+  TrendingDown, 
+  FileText, 
+  LogOut, 
+  Plus, 
+  Trash2, 
+  Edit2, 
+  Search, 
+  Download,
+  Filter,
+  User,
+  ChevronRight,
+  Menu,
+  X,
+  ArrowUpRight,
+  ArrowDownRight,
+  Wallet,
+  Calendar,
+  ChevronLeft,
+  FileDown
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { 
+  Chart as ChartJS, 
+  CategoryScale, 
+  LinearScale, 
+  PointElement, 
+  LineElement, 
+  BarElement, 
+  ArcElement, 
+  Title, 
+  Tooltip, 
+  Legend, 
+  Filler 
+} from 'chart.js';
+import { Line, Bar, Doughnut } from 'react-chartjs-2';
+import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval, parseISO } from 'date-fns';
+import { id } from 'date-fns/locale';
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+// --- Utilities ---
+function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+function formatRupiah(amount: number) {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+  }).format(amount);
+}
+
+// --- Types ---
+type UserRole = 'admin' | 'viewer';
+
+interface UserAccount {
+  username: string;
+  role: UserRole;
+  name: string;
+}
+
+enum TransactionType {
+  INCOME = 'INCOME',
+  EXPENSE = 'EXPENSE'
+}
+
+interface Transaction {
+  id: string;
+  date: string;
+  category: string;
+  amount: number;
+  description: string;
+  type: TransactionType;
+}
+
+// --- Constants ---
+const INCOME_CATEGORIES = [
+  'Penjualan Telur'
+];
+
+const EXPENSE_CATEGORIES = [
+  'Pembelian Bibit Ayam',
+  'Pakan Ternak',
+  'Obat & Vaksin',
+  'Listrik & Air',
+  'Perawatan Kandang',
+  'Lainnya'
+];
+
+const STORAGE_KEYS = {
+  AUTH: 'poultry_auth',
+  TRANSACTIONS: 'poultry_transactions'
+};
+
+// --- Dummy Data ---
+const generateDummyData = (): Transaction[] => {
+  const data: Transaction[] = [];
+  const now = new Date();
+  
+  for (let i = 0; i < 4; i++) {
+    const monthDate = subMonths(now, i);
+    const dateStr = format(monthDate, 'yyyy-MM-dd');
+    
+    // Incomes
+    data.push({
+      id: `in-${i}-1`,
+      date: format(startOfMonth(monthDate), 'yyyy-MM-dd'),
+      category: 'Penjualan Ayam Potong',
+      amount: 15000000 + (Math.random() * 5000000),
+      description: `Penjualan rutin bulan ${format(monthDate, 'MMMM')}`,
+      type: TransactionType.INCOME
+    });
+    data.push({
+      id: `in-${i}-2`,
+      date: format(new Date(monthDate.getFullYear(), monthDate.getMonth(), 15), 'yyyy-MM-dd'),
+      category: 'Penjualan Telur',
+      amount: 2500000 + (Math.random() * 1000000),
+      description: `Hasil telur harian`,
+      type: TransactionType.INCOME
+    });
+
+    // Expenses
+    data.push({
+      id: `ex-${i}-1`,
+      date: format(startOfMonth(monthDate), 'yyyy-MM-dd'),
+      category: 'Pakan Ternak',
+      amount: 8000000 + (Math.random() * 2000000),
+      description: `Stok pakan bulanan`,
+      type: TransactionType.EXPENSE
+    });
+    data.push({
+      id: `ex-${ i }-2`,
+      date: format(new Date(monthDate.getFullYear(), monthDate.getMonth(), 5), 'yyyy-MM-dd'),
+      category: 'Gaji Karyawan',
+      amount: 4500000,
+      description: `Gaji 3 karyawan operasional`,
+      type: TransactionType.EXPENSE
+    });
+  }
+  return data;
+};
+
+// --- Chart Setup ---
+ChartJS.register(
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  BarElement,
+  ArcElement,
+  Title,
+  Tooltip,
+  Legend,
+  Filler
+);
+
+// --- Components ---
+
+const Sidebar = ({ activeTab, setActiveTab, user, onLogout }: { 
+  activeTab: string, 
+  setActiveTab: (tab: string) => void, 
+  user: UserAccount, 
+  onLogout: () => void 
+}) => {
+  const menuItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'inflow', label: 'Pemasukan', icon: TrendingUp },
+    { id: 'outflow', label: 'Pengeluaran', icon: TrendingDown },
+    { id: 'reports', label: 'Laporan', icon: FileText },
+  ];
+
+  return (
+    <>
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex flex-col w-60 bg-primary text-white h-screen fixed left-0 top-0 z-40 transition-all">
+        <div className="p-6">
+          <div className="flex items-center gap-3 mb-8">
+            <div className="w-10 h-10 bg-secondary rounded-lg flex items-center justify-center">
+              <TrendingUp className="text-white w-6 h-6" />
+            </div>
+            <h1 className="text-lg font-bold tracking-tight">Elba Farm <span className="text-emerald-300">Finance</span></h1>
+          </div>
+          
+          <nav className="space-y-1">
+            {menuItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={cn(
+                  "w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 group",
+                  activeTab === item.id 
+                    ? "bg-secondary text-white shadow-sm" 
+                    : "text-white/60 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                <item.icon className="w-5 h-5" />
+                <span className="font-medium text-sm">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div className="mt-auto p-6 border-t border-white/10">
+          <div className="flex items-center gap-3 mb-4 px-2">
+            <div className="w-8 h-8 bg-secondary rounded-full flex items-center justify-center border border-white/20">
+              <User className="w-4 h-4 text-white" />
+            </div>
+            <div className="overflow-hidden">
+              <p className="text-xs font-bold truncate leading-none mb-1">{user.name}</p>
+              <p className="text-[10px] text-white/50 uppercase tracking-wider">{user.role}</p>
+            </div>
+          </div>
+          <button 
+            onClick={onLogout}
+            className="w-full flex items-center gap-3 px-4 py-2 text-white/70 hover:bg-red-500/20 hover:text-red-100 rounded-lg transition-colors text-sm font-bold"
+          >
+            <LogOut className="w-4 h-4" />
+            Keluar
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex items-center justify-around p-2 z-50">
+        {menuItems.map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setActiveTab(item.id)}
+            className={cn(
+              "flex flex-col items-center gap-1 p-2 transition-colors",
+              activeTab === item.id ? "text-primary" : "text-slate-400"
+            )}
+          >
+            <item.icon className="w-5 h-5" />
+            <span className="text-[10px] font-bold">{item.label}</span>
+          </button>
+        ))}
+        <button onClick={onLogout} className="flex flex-col items-center gap-1 p-2 text-red-400">
+          <LogOut className="w-5 h-5" />
+          <span className="text-[10px] font-medium">Keluar</span>
+        </button>
+      </nav>
+    </>
+  );
+};
+
+// --- Login Page ---
+const LoginPage = ({ onLogin }: { onLogin: (user: UserAccount) => void }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (username === 'anwar' && password === 'anwar123') {
+      onLogin({ username: 'anwar', role: 'admin', name: 'Anwar' });
+    } else if (username === 'viewer' && password === 'viewer123') {
+      onLogin({ username: 'viewer', role: 'viewer', name: 'Guest Viewer' });
+    } else {
+      setError('Username atau password salah.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-primary-light flex items-center justify-center p-4">
+      <motion.div 
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8 border border-slate-200"
+      >
+        <div className="flex flex-col items-center text-center mb-8">
+          <div className="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-primary/20">
+            <TrendingUp className="text-white w-10 h-10" />
+          </div>
+          <h1 className="text-2xl font-bold text-primary">Elba Farm Finance</h1>
+          <p className="text-slate-500 text-sm mt-1">Manajemen Keuangan Peternakan</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Username</label>
+            <input 
+              type="text" 
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 focus:border-primary focus:ring-4 focus:ring-primary/5 rounded-xl outline-none transition-all text-sm"
+              placeholder="admin / viewer"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Password</label>
+            <input 
+              type="password" 
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 focus:border-primary focus:ring-4 focus:ring-primary/5 rounded-xl outline-none transition-all text-sm"
+              placeholder="••••••••"
+              required
+            />
+          </div>
+          {error && (
+            <motion.p 
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="text-rose-500 text-xs font-bold text-center"
+            >
+              {error}
+            </motion.p>
+          )}
+          <button 
+            type="submit"
+            className="w-full py-4 bg-primary hover:bg-primary/90 text-white font-bold rounded-xl shadow-lg shadow-primary/20 transition-all hover:shadow-xl"
+          >
+            Masuk Sekarang
+          </button>
+        </form>
+
+        <div className="mt-8 pt-8 border-t border-emerald-100 text-center">
+          <p className="text-xs text-slate-400">
+            Lupa password? Hubungi manajemen sistem.
+          </p>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+// --- Page Components ---
+
+const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
+  const now = new Date();
+  const currentMonthTransactions = transactions.filter(t => {
+    const d = parseISO(t.date);
+    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  });
+
+  const stats = useMemo(() => {
+    const income = currentMonthTransactions
+      .filter(t => t.type === TransactionType.INCOME)
+      .reduce((sum, t) => sum + t.amount, 0);
+    const expense = currentMonthTransactions
+      .filter(t => t.type === TransactionType.EXPENSE)
+      .reduce((sum, t) => sum + t.amount, 0);
+    return {
+      income,
+      expense,
+      balance: income - expense,
+      count: currentMonthTransactions.length
+    };
+  }, [currentMonthTransactions]);
+
+  // Chart Data preparation
+  const monthlyData = useMemo(() => {
+    const labels = [];
+    const incomeData = [];
+    const expenseData = [];
+    
+    for (let i = 5; i >= 0; i--) {
+      const d = subMonths(now, i);
+      const label = format(d, 'MMM yyyy');
+      labels.push(label);
+      
+      const mTransactions = transactions.filter(t => {
+        const td = parseISO(t.date);
+        return td.getMonth() === d.getMonth() && td.getFullYear() === d.getFullYear();
+      });
+      
+      const inc = mTransactions.filter(t => t.type === TransactionType.INCOME).reduce((s, t) => s + t.amount, 0);
+      const exp = mTransactions.filter(t => t.type === TransactionType.EXPENSE).reduce((s, t) => s + t.amount, 0);
+      
+      incomeData.push(inc);
+      expenseData.push(exp);
+    }
+    
+    return { labels, incomeData, expenseData };
+  }, [transactions]);
+
+  const expenseBreakdown = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const currentMonthExpenses = currentMonthTransactions.filter(t => t.type === TransactionType.EXPENSE);
+    
+    currentMonthExpenses.forEach(t => {
+      counts[t.category] = (counts[t.category] || 0) + t.amount;
+    });
+
+    return {
+      labels: Object.keys(counts),
+      datasets: [{
+        data: Object.values(counts),
+        backgroundColor: [
+          '#10b981', '#3b82f6', '#f59e0b', '#ef4444', 
+          '#8b5cf6', '#ec4899', '#06b6d4', '#4b5563'
+        ],
+        borderWidth: 0,
+      }]
+    };
+  }, [currentMonthTransactions]);
+
+  const summaryChartData = useMemo(() => {
+    return {
+      labels: ['Pemasukan', 'Pengeluaran'],
+      datasets: [{
+        data: [stats.income, stats.expense],
+        backgroundColor: ['#16a34a', '#dc2626'], // Green for income, Red for expense
+        borderWidth: 0,
+      }]
+    };
+  }, [stats]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-800">Ringkasan Keuangan</h2>
+          <p className="text-slate-500 text-xs">Selamat datang kembali, Manajer Kandang</p>
+        </div>
+        <div className="bg-white border border-slate-200 px-4 py-2 rounded-lg shadow-sm flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-primary" />
+          <span className="text-slate-700 font-bold text-sm">{format(now, 'MMMM yyyy')}</span>
+        </div>
+      </div>
+
+      {/* Stats Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Pemasukan', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Pengeluaran', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Saldo Bersih', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Efisiensi Transaksi', value: stats.count > 0 ? "Normal" : "-", icon: FileText, color: 'text-accent', bg: 'bg-white', border: 'border-slate-200', isLabel: true },
+        ].map((stat, i) => (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.1 }}
+            className={cn("p-5 rounded-xl border flex flex-col gap-1 shadow-sm", stat.bg, stat.border)}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{stat.label}</span>
+              <stat.icon className={cn("w-4 h-4", stat.color)} />
+            </div>
+            <p className={cn("text-xl font-extrabold truncate text-slate-900")}>
+              {stat.isLabel ? stat.value : formatRupiah(Number(stat.value))}
+            </p>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Charts Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm lg:col-span-2">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-sm font-bold text-primary uppercase tracking-tight">Tren Pemasukan vs Pengeluaran</h3>
+            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">6 Bulan Terakhir</span>
+          </div>
+          <div className="h-[280px]">
+            <Line 
+              data={{
+                labels: monthlyData.labels,
+                datasets: [
+                  {
+                    label: 'Pemasukan',
+                    data: monthlyData.incomeData,
+                    borderColor: '#16a34a',
+                    backgroundColor: 'rgba(22, 163, 74, 0.05)',
+                    fill: true,
+                    borderWidth: 3,
+                    pointBackgroundColor: '#16a34a',
+                    tension: 0.4,
+                  },
+                  {
+                    label: 'Pengeluaran',
+                    data: monthlyData.expenseData,
+                    borderColor: '#dc2626',
+                    backgroundColor: 'rgba(220, 38, 38, 0.05)',
+                    fill: true,
+                    borderWidth: 3,
+                    pointBackgroundColor: '#dc2626',
+                    tension: 0.4,
+                  }
+                ]
+              }}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom' as const, labels: { boxWidth: 10, font: { size: 10, weight: 'bold' } } } },
+                scales: { 
+                  y: { grid: { color: '#f1f5f9' }, beginAtZero: true, ticks: { font: { size: 9 }, callback: (v) => formatRupiah(Number(v)).split(',')[0] } },
+                  x: { grid: { display: false }, ticks: { font: { size: 9 } } }
+                }
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+          <h3 className="text-sm font-bold text-primary mb-6 uppercase tracking-tight">Perbandingan Keuangan</h3>
+          <div className="h-[280px] flex items-center justify-center relative">
+            {stats.income > 0 || stats.expense > 0 ? (
+              <>
+                <Doughnut 
+                  data={summaryChartData}
+                  options={{
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '75%',
+                    plugins: { 
+                      legend: { 
+                        position: 'bottom' as const,
+                        labels: {
+                          boxWidth: 8,
+                          font: { size: 10, weight: 'bold' },
+                          usePointStyle: true,
+                        }
+                      } 
+                    }
+                  }}
+                />
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none mb-8">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Aktif</span>
+                  <span className="text-lg font-extrabold text-primary">Bulan Ini</span>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col items-center gap-2 text-slate-300">
+                <TrendingDown className="w-12 h-12 opacity-20" />
+                <p className="text-[10px] font-bold uppercase tracking-widest text-center">Belum ada data<br/>transaksi</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const TransactionManager = ({ 
+  type, 
+  transactions, 
+  onAdd, 
+  onDelete, 
+  onUpdate, 
+  canEdit 
+}: { 
+  type: TransactionType, 
+  transactions: Transaction[], 
+  onAdd: (t: Omit<Transaction, 'id'>) => void,
+  onDelete: (id: string) => void,
+  onUpdate: (t: Transaction) => void,
+  canEdit: boolean
+}) => {
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  
+  // Form State
+  const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [category, setCategory] = useState('');
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+
+  // Filtering
+  const [monthFilter, setMonthFilter] = useState(format(new Date(), 'yyyy-MM'));
+  
+  const categories = type === TransactionType.INCOME ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const filteredTransactions = transactions
+    .filter(t => t.type === type && t.date.startsWith(monthFilter))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const total = filteredTransactions.reduce((sum, t) => sum + t.amount, 0);
+
+  const resetForm = () => {
+    setDate(format(new Date(), 'yyyy-MM-dd'));
+    setCategory('');
+    setAmount('');
+    setDescription('');
+    setEditingId(null);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const data = {
+      date,
+      category,
+      amount: Number(amount),
+      description,
+      type
+    };
+
+    if (editingId) {
+      onUpdate({ ...data, id: editingId });
+    } else {
+      onAdd(data);
+    }
+    setIsModalOpen(false);
+    resetForm();
+  };
+
+  const handleEdit = (t: Transaction) => {
+    setEditingId(t.id);
+    setDate(t.date);
+    setCategory(t.category);
+    setAmount(t.amount.toString());
+    setDescription(t.description);
+    setIsModalOpen(true);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-800">
+            {type === TransactionType.INCOME ? 'Manajemen Pemasukan' : 'Manajemen Pengeluaran'}
+          </h2>
+          <p className="text-slate-500 text-xs">Total rincian transaksi dalam filter ini</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Calendar className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input 
+              type="month" 
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:ring-4 focus:ring-primary/5 outline-none font-bold"
+            />
+          </div>
+          {canEdit && (
+            <button 
+              onClick={() => { resetForm(); setIsModalOpen(true); }}
+              className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-lg font-bold transition-all shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">Tambah</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-100">
+              <tr>
+                <th className="px-6 py-4 font-bold uppercase tracking-wider text-[10px]">No</th>
+                <th className="px-6 py-4 font-bold uppercase tracking-wider text-[10px]">Tanggal</th>
+                <th className="px-6 py-4 font-bold uppercase tracking-wider text-[10px]">Kategori</th>
+                <th className="px-6 py-4 font-bold uppercase tracking-wider text-[10px]">Deskripsi</th>
+                <th className="px-6 py-4 font-bold uppercase tracking-wider text-[10px]">Total</th>
+                {canEdit && <th className="px-6 py-4 font-bold uppercase tracking-wider text-[10px] text-right">Aksi</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {filteredTransactions.length > 0 ? (
+                filteredTransactions.map((t, i) => (
+                  <tr key={t.id} className="hover:bg-slate-50/50 transition-colors group">
+                    <td className="px-6 py-4 text-slate-400 font-mono text-xs">{i + 1}</td>
+                    <td className="px-6 py-4 font-bold text-slate-700 whitespace-nowrap">{format(parseISO(t.date), 'dd MMM yyyy')}</td>
+                    <td className="px-6 py-4">
+                      <span className={cn(
+                        "px-2 py-1 rounded text-[10px] font-bold uppercase tracking-tight",
+                        type === TransactionType.INCOME ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                      )}>
+                        {t.category}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-slate-500 max-w-[240px] truncate-2-lines">{t.description || '-'}</td>
+                    <td className={cn("px-6 py-4 font-bold text-base", type === TransactionType.INCOME ? 'text-emerald-700' : 'text-rose-700')}>
+                      {formatRupiah(t.amount)}
+                    </td>
+                    {canEdit && (
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button 
+                            onClick={() => handleEdit(t)}
+                            className="p-2 text-slate-400 hover:text-primary hover:bg-primary-light rounded-lg transition-colors"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button 
+                            onClick={() => { if(confirm('Hapus transaksi?')) onDelete(t.id); }}
+                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={canEdit ? 6 : 5} className="px-6 py-16 text-center text-slate-400 font-medium italic">
+                    Belum ada catatan transaksi pada periode ini
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {isModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-emerald-950/20 backdrop-blur-sm">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-emerald-100"
+            >
+              <div className="bg-emerald-600 p-6 flex items-center justify-between">
+                <h3 className="text-white font-bold text-lg">
+                  {editingId ? 'Edit' : 'Tambah'} {type === TransactionType.INCOME ? 'Pemasukan' : 'Pengeluaran'}
+                </h3>
+                <button onClick={() => setIsModalOpen(false)} className="text-emerald-100 hover:text-white">
+                  <X className="w-6 h-6" />
+                </button>
+              </div>
+              <form onSubmit={handleSubmit} className="p-8 space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 leading-none">Tanggal</label>
+                    <input 
+                      type="date"
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all text-sm"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 leading-none">Kategori</label>
+                    <select 
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all text-sm"
+                      required
+                    >
+                      <option value="">Pilih Kategori</option>
+                      {categories.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 leading-none">Jumlah (Rp)</label>
+                  <input 
+                    type="number"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all text-sm font-bold"
+                    placeholder="Contoh: 500000"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 leading-none">Keterangan</label>
+                  <textarea 
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={3}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all text-sm"
+                    placeholder="Detail transaksi..."
+                  />
+                </div>
+                <div className="pt-4 flex gap-4">
+                  <button 
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all"
+                  >
+                    Batal
+                  </button>
+                  <button 
+                    type="submit"
+                    className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-100 transition-all"
+                  >
+                    Simpan Data
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
+  const [startDate, setStartDate] = useState(format(subMonths(new Date(), 1), 'yyyy-MM-dd'));
+  const [endDate, setEndDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredData = useMemo(() => {
+    const start = parseISO(startDate);
+    const end = parseISO(endDate);
+    
+    return transactions.filter(t => {
+      const d = parseISO(t.date);
+      const isDateInRange = isWithinInterval(d, { start, end });
+      const matchesSearch = t.category.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                           t.description.toLowerCase().includes(searchQuery.toLowerCase());
+      return isDateInRange && matchesSearch;
+    }).sort((a, b) => b.date.localeCompare(a.date));
+  }, [transactions, startDate, endDate, searchQuery]);
+
+  const summary = useMemo(() => {
+    const income = filteredData.filter(t => t.type === TransactionType.INCOME).reduce((s, t) => s + t.amount, 0);
+    const expense = filteredData.filter(t => t.type === TransactionType.EXPENSE).reduce((s, t) => s + t.amount, 0);
+    return { income, expense, profit: income - expense };
+  }, [filteredData]);
+
+  const exportToCSV = () => {
+    const headers = ['No', 'Tanggal', 'Tipe', 'Kategori', 'Jumlah', 'Keterangan'];
+    const rows = filteredData.map((t, i) => [
+      i + 1,
+      t.date,
+      t.type === TransactionType.INCOME ? 'Pemasukan' : 'Pengeluaran',
+      t.category,
+      t.amount,
+      t.description.replace(/,/g, ';')
+    ]);
+
+    const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `laporan_keuangan_${startDate}_to_${endDate}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const exportToPDF = () => {
+    const doc = new jsPDF();
+    
+    // Header
+    doc.setFontSize(18);
+    doc.setTextColor(45, 90, 39); // --primary color
+    doc.text('Laporan Keuangan Elba Farm Finance', 14, 20);
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(`Periode: ${startDate} s/d ${endDate}`, 14, 28);
+    doc.text(`Dicetak pada: ${format(new Date(), 'dd MMMM yyyy HH:mm')}`, 14, 33);
+
+    // Summary Section
+    doc.setFontSize(14);
+    doc.setTextColor(0);
+    doc.text('Ringkasan Keuangan', 14, 45);
+    
+    autoTable(doc, {
+      startY: 50,
+      head: [['Deskripsi', 'Total']],
+      body: [
+        ['Total Pemasukan', formatRupiah(summary.income)],
+        ['Total Pengeluaran', formatRupiah(summary.expense)],
+        ['Laba/Rugi Bersih', formatRupiah(summary.profit)],
+      ],
+      theme: 'striped',
+      headStyles: { fillColor: [45, 90, 39] },
+    });
+
+    // Transactions Table
+    const tableData = filteredData.map((t) => [
+      t.date,
+      t.type === TransactionType.INCOME ? 'Masuk' : 'Keluar',
+      t.category,
+      formatRupiah(t.amount),
+      t.description
+    ]);
+
+    autoTable(doc, {
+      startY: (doc as any).lastAutoTable.finalY + 15,
+      head: [['Tanggal', 'Tipe', 'Kategori', 'Jumlah', 'Keterangan']],
+      body: tableData,
+      theme: 'grid',
+      headStyles: { fillColor: [79, 157, 68] }, // --secondary color
+      styles: { fontSize: 8 },
+      columnStyles: {
+        3: { halign: 'right' },
+      }
+    });
+
+    doc.save(`laporan_elba_farm_${startDate}_${endDate}.pdf`);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-800">Laporan & Analisis</h2>
+          <p className="text-slate-500 text-xs">Pantau performa bisnis kandang Anda</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button 
+            onClick={exportToCSV}
+            className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-lg font-bold transition-all"
+          >
+            <Download className="w-4 h-4" />
+            Export ke CSV
+          </button>
+          <button 
+            onClick={exportToPDF}
+            className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg font-bold transition-all shadow-sm shadow-primary/20"
+          >
+            <FileDown className="w-4 h-4" />
+            Cetak PDF
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+        <div className="flex flex-col lg:flex-row items-end gap-4 mb-8">
+          <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="w-full">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Dari Tanggal</label>
+              <input 
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-4 focus:ring-primary/5 text-sm font-medium transition-all"
+              />
+            </div>
+            <div className="w-full">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Sampai Tanggal</label>
+              <input 
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-4 focus:ring-primary/5 text-sm font-medium transition-all"
+              />
+            </div>
+          </div>
+          <div className="flex-1 w-full">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Cari Transaksi</label>
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input 
+                type="text"
+                placeholder="Cari kategori atau keterangan..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-4 focus:ring-primary/5 text-sm font-medium transition-all"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8 pt-6 border-t border-slate-100">
+          <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-xl">
+            <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-widest mb-1">Pemasukan</p>
+            <p className="text-xl font-extrabold text-emerald-700">{formatRupiah(summary.income)}</p>
+          </div>
+          <div className="p-4 bg-rose-50 border border-rose-100 rounded-xl">
+            <p className="text-[10px] font-bold text-rose-800 uppercase tracking-widest mb-1">Pengeluaran</p>
+            <p className="text-xl font-extrabold text-rose-700">{formatRupiah(summary.expense)}</p>
+          </div>
+          <div className={cn("p-4 rounded-xl border", summary.profit >= 0 ? "bg-primary-light border-primary/10" : "bg-orange-50 border-orange-100")}>
+            <p className="text-[10px] font-bold uppercase tracking-widest mb-1 opacity-70">Laba Bersih</p>
+            <p className={cn("text-xl font-extrabold", summary.profit >= 0 ? "text-primary" : "text-orange-700")}>
+              {formatRupiah(summary.profit)}
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-slate-100 rounded-xl">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-bold uppercase text-[10px] tracking-wider">Tanggal</th>
+                <th className="px-4 py-3 font-bold uppercase text-[10px] tracking-wider">Tipe</th>
+                <th className="px-4 py-3 font-bold uppercase text-[10px] tracking-wider">Kategori</th>
+                <th className="px-4 py-3 font-bold uppercase text-[10px] tracking-wider text-right">Jumlah</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredData.map(t => (
+                <tr key={t.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
+                  <td className="px-4 py-3 font-mono text-slate-500 text-xs">{t.date}</td>
+                  <td className="px-4 py-3">
+                    <span className={cn(
+                      "px-2 py-0.5 rounded text-[9px] font-bold uppercase",
+                      t.type === TransactionType.INCOME ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                    )}>
+                      {t.type === TransactionType.INCOME ? 'Masuk' : 'Keluar'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-slate-600 font-medium">{t.category}</td>
+                  <td className={cn("px-4 py-3 font-bold text-right", t.type === TransactionType.INCOME ? 'text-emerald-700' : 'text-rose-700')}>
+                    {formatRupiah(t.amount)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Main Application ---
+export default function App() {
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [isInitializing, setIsInitializing] = useState(true);
+
+  // Load Auth and Data
+  useEffect(() => {
+    const savedAuth = localStorage.getItem(STORAGE_KEYS.AUTH);
+    if (savedAuth) {
+      setCurrentUser(JSON.parse(savedAuth));
+    }
+
+    const savedTransactions = localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+    if (savedTransactions) {
+      setTransactions(JSON.parse(savedTransactions));
+    } else {
+      const dummy = generateDummyData();
+      setTransactions(dummy);
+      localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(dummy));
+    }
+    setIsInitializing(false);
+  }, []);
+
+  const handleLogin = (user: UserAccount) => {
+    setCurrentUser(user);
+    localStorage.setItem(STORAGE_KEYS.AUTH, JSON.stringify(user));
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    localStorage.removeItem(STORAGE_KEYS.AUTH);
+  };
+
+  const addTransaction = (t: Omit<Transaction, 'id'>) => {
+    const newTransaction = { ...t, id: Math.random().toString(36).substr(2, 9) };
+    const updated = [...transactions, newTransaction];
+    setTransactions(updated);
+    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
+  };
+
+  const updateTransaction = (t: Transaction) => {
+    const updated = transactions.map(item => item.id === t.id ? t : item);
+    setTransactions(updated);
+    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
+  };
+
+  const deleteTransaction = (id: string) => {
+    const updated = transactions.filter(t => t.id !== id);
+    setTransactions(updated);
+    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(updated));
+  };
+
+  if (isInitializing) return (
+    <div className="min-h-screen bg-emerald-50 flex items-center justify-center">
+      <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+
+  if (!currentUser) return <LoginPage onLogin={handleLogin} />;
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-900">
+      <Sidebar 
+        activeTab={activeTab} 
+        setActiveTab={setActiveTab} 
+        user={currentUser} 
+        onLogout={handleLogout} 
+      />
+      
+      <main className="md:ml-64 p-4 md:p-8 pb-24 md:pb-8 transition-all">
+        <header className="flex items-center justify-between mb-8 md:hidden">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 bg-emerald-600 rounded-lg flex items-center justify-center">
+              <TrendingUp className="text-white w-5 h-5" />
+            </div>
+            <h1 className="text-lg font-bold tracking-tight">PoultryFinance</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-white px-2 py-1 rounded-md border border-slate-100">{currentUser.name}</span>
+          </div>
+        </header>
+
+        <section>
+          {activeTab === 'dashboard' && <Dashboard transactions={transactions} />}
+          {activeTab === 'inflow' && (
+            <TransactionManager 
+              type={TransactionType.INCOME} 
+              transactions={transactions} 
+              onAdd={addTransaction}
+              onUpdate={updateTransaction}
+              onDelete={deleteTransaction}
+              canEdit={currentUser.role === 'admin'}
+            />
+          )}
+          {activeTab === 'outflow' && (
+            <TransactionManager 
+              type={TransactionType.EXPENSE} 
+              transactions={transactions} 
+              onAdd={addTransaction}
+              onUpdate={updateTransaction}
+              onDelete={deleteTransaction}
+              canEdit={currentUser.role === 'admin'}
+            />
+          )}
+          {activeTab === 'reports' && <ReportPage transactions={transactions} />}
+        </section>
+      </main>
+
+      {/* Decorative Blur elements */}
+      <div className="fixed top-[-10%] right-[-10%] w-[40%] h-[40%] bg-emerald-400/5 blur-[120px] rounded-full pointer-events-none -z-10" />
+      <div className="fixed bottom-[-10%] left-[-10%] w-[30%] h-[30%] bg-blue-400/5 blur-[100px] rounded-full pointer-events-none -z-10" />
+    </div>
+  );
+}
