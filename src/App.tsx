@@ -360,25 +360,21 @@ const LoginModal = ({ isOpen, onClose, onLogin }: { isOpen: boolean, onClose: ()
 
 const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
   const now = new Date();
-  const currentMonthTransactions = transactions.filter(t => {
-    const d = parseISO(t.date);
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-  });
 
   const stats = useMemo(() => {
-    const income = currentMonthTransactions
+    const income = transactions
       .filter(t => t.type === TransactionType.INCOME)
       .reduce((sum, t) => sum + t.amount, 0);
-    const expense = currentMonthTransactions
+    const expense = transactions
       .filter(t => t.type === TransactionType.EXPENSE)
       .reduce((sum, t) => sum + t.amount, 0);
     return {
       income,
       expense,
       balance: income - expense,
-      count: currentMonthTransactions.length
+      count: transactions.length
     };
-  }, [currentMonthTransactions]);
+  }, [transactions]);
 
   // Chart Data preparation
   const monthlyData = useMemo(() => {
@@ -408,9 +404,9 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
 
   const expenseBreakdown = useMemo(() => {
     const counts: Record<string, number> = {};
-    const currentMonthExpenses = currentMonthTransactions.filter(t => t.type === TransactionType.EXPENSE);
+    const allExpenses = transactions.filter(t => t.type === TransactionType.EXPENSE);
     
-    currentMonthExpenses.forEach(t => {
+    allExpenses.forEach(t => {
       counts[t.category] = (counts[t.category] || 0) + t.amount;
     });
 
@@ -425,7 +421,7 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
         borderWidth: 0,
       }]
     };
-  }, [currentMonthTransactions]);
+  }, [transactions]);
 
   const summaryChartData = useMemo(() => {
     return {
@@ -447,17 +443,17 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
         </div>
         <div className="bg-white border border-slate-200 px-4 py-2 rounded-lg shadow-sm flex items-center gap-2">
           <Calendar className="w-4 h-4 text-primary" />
-          <span className="text-slate-700 font-bold text-sm">{format(now, 'MMMM yyyy')}</span>
+          <span className="text-slate-700 font-bold text-sm">Semua Transaksi</span>
         </div>
       </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Pemasukan', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Pengeluaran', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Saldo Bersih', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Efisiensi Transaksi', value: stats.count > 0 ? "Normal" : "-", icon: FileText, color: 'text-accent', bg: 'bg-white', border: 'border-slate-200', isLabel: true },
+          { label: 'Total Pemasukan', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Total Pengeluaran', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Saldo Kas', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Total Rekapan', value: `${stats.count} Transaksi`, icon: FileText, color: 'text-accent', bg: 'bg-white', border: 'border-slate-200', isLabel: true },
         ].map((stat, i) => (
           <motion.div
             key={i}
@@ -548,8 +544,8 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
                   }}
                 />
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none mb-8">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">Aktif</span>
-                  <span className="text-lg font-extrabold text-primary">Bulan Ini</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Akumulasi</span>
+                  <span className="text-lg font-extrabold text-primary">Semua Transaksi</span>
                 </div>
               </>
             ) : (
