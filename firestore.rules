@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['date', 'category', 'amount', 'type', 'description']) &&
+             data.keys().size() >= 5 &&
+             data.date is string && data.date.size() <= 32 &&
+             data.category is string && data.category.size() <= 64 &&
+             data.amount is number && data.amount >= 0 &&
+             data.type in ['INCOME', 'EXPENSE'] &&
+             data.description is string && data.description.size() <= 500;
+    }
+
+    match /transactions/{transactionId} {
+      // Public read for global sync demo, can be hardened with auth later
+      allow read: if true;
+      allow create: if isValidId(transactionId) && isValidTransaction(request.resource.data);
+      allow update: if isValidTransaction(request.resource.data) && 
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['date', 'category', 'amount', 'description', 'type', 'updatedAt']);
+      allow delete: if true;
+    }
+  }
+}
