@@ -25,6 +25,7 @@ import {
   Wallet,
   Calendar,
   ChevronLeft,
+  ClipboardList,
   FileDown
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -99,7 +100,8 @@ interface Transaction {
 
 // --- Constants ---
 const INCOME_CATEGORIES = [
-  'Penjualan Telur'
+  'Penjualan Telur',
+  'Modal'
 ];
 
 const EXPENSE_CATEGORIES = [
@@ -176,6 +178,7 @@ const Sidebar = ({ activeTab, setActiveTab, user, onLogout, onOpenLogin }: {
 }) => {
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'recap', label: 'Rekap Keuangan', icon: ClipboardList },
     { id: 'inflow', label: 'Pemasukan', icon: TrendingUp },
     { id: 'outflow', label: 'Pengeluaran', icon: TrendingDown },
     { id: 'reports', label: 'Laporan', icon: FileText },
@@ -358,6 +361,226 @@ const LoginModal = ({ isOpen, onClose, onLogin }: { isOpen: boolean, onClose: ()
 
 // --- Page Components ---
 
+const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
+  const recapData = useMemo(() => {
+    // Penjualan Telur (Income)
+    const eggSales = transactions.filter(t => t.category === 'Penjualan Telur' && t.type === TransactionType.INCOME);
+    const totalEggSales = eggSales.reduce((sum, t) => sum + t.amount, 0);
+
+    // Pakan Ternak (Expense)
+    const feedExpenses = transactions.filter(t => t.category === 'Pakan Ternak' && t.type === TransactionType.EXPENSE);
+    const totalFeedExpenses = feedExpenses.reduce((sum, t) => sum + t.amount, 0);
+
+    // Modal (Income)
+    const modalIncome = transactions.filter(t => t.category === 'Modal' && t.type === TransactionType.INCOME);
+    const totalModal = modalIncome.reduce((sum, t) => sum + t.amount, 0);
+
+    // Get monthly trends for these specific categories
+    const months = [];
+    const eggData = [];
+    const feedData = [];
+    const modalData = [];
+    const now = new Date();
+
+    for (let i = 5; i >= 0; i--) {
+      const d = subMonths(now, i);
+      months.push(format(d, 'MMM yy'));
+      
+      const mTransactions = transactions.filter(t => {
+        const td = parseISO(t.date);
+        return td.getMonth() === d.getMonth() && td.getFullYear() === d.getFullYear();
+      });
+
+      eggData.push(mTransactions.filter(t => t.category === 'Penjualan Telur').reduce((s, t) => s + t.amount, 0));
+      feedData.push(mTransactions.filter(t => t.category === 'Pakan Ternak').reduce((s, t) => s + t.amount, 0));
+      modalData.push(mTransactions.filter(t => t.category === 'Modal').reduce((s, t) => s + t.amount, 0));
+    }
+
+    return {
+      totalEggSales,
+      totalFeedExpenses,
+      totalModal,
+      eggSalesCount: eggSales.length,
+      feedCount: feedExpenses.length,
+      modalCount: modalIncome.length,
+      trends: { months, eggData, feedData, modalData }
+    };
+  }, [transactions]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-xl font-bold text-slate-800">Rekap Khusus Keuangan</h2>
+        <p className="text-slate-500 text-xs font-medium">Ringkasan cepat untuk operasional utama peternakan</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* Egg Sales Card */}
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-white p-6 rounded-2xl border border-emerald-100 shadow-sm relative overflow-hidden group"
+        >
+          <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
+            <TrendingUp className="w-24 h-24 text-emerald-600" />
+          </div>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-emerald-50 rounded-lg">
+              <ArrowUpRight className="w-5 h-5 text-emerald-600" />
+            </div>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Penjualan Telur</span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <h4 className="text-2xl font-extrabold text-slate-900">{formatRupiah(recapData.totalEggSales)}</h4>
+            <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-tighter bg-emerald-50 self-start px-2 py-0.5 rounded-full">
+              {recapData.eggSalesCount} Transaksi
+            </p>
+          </div>
+          <div className="mt-4 pt-4 border-t border-slate-50">
+            <p className="text-[10px] text-slate-400 font-medium">Total Akumulasi Pendapatan Telur</p>
+          </div>
+        </motion.div>
+
+        {/* Feed Expense Card */}
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="bg-white p-6 rounded-2xl border border-rose-100 shadow-sm relative overflow-hidden group"
+        >
+          <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
+            <TrendingDown className="w-24 h-24 text-rose-600" />
+          </div>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-rose-50 rounded-lg">
+              <ArrowDownRight className="w-5 h-5 text-rose-600" />
+            </div>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Pakan Ternak</span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <h4 className="text-2xl font-extrabold text-slate-900">{formatRupiah(recapData.totalFeedExpenses)}</h4>
+            <p className="text-[10px] font-bold text-rose-600 uppercase tracking-tighter bg-rose-50 self-start px-2 py-0.5 rounded-full">
+              {recapData.feedCount} Transaksi
+            </p>
+          </div>
+          <div className="mt-4 pt-4 border-t border-slate-50">
+            <p className="text-[10px] text-slate-400 font-medium">Total Biaya Operasional Pakan</p>
+          </div>
+        </motion.div>
+
+        {/* Modal Card */}
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm relative overflow-hidden group"
+        >
+          <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
+            <Wallet className="w-24 h-24 text-blue-600" />
+          </div>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-blue-50 rounded-lg">
+              <TrendingUp className="w-5 h-5 text-blue-600" />
+            </div>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Modal (Investasi)</span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <h4 className="text-2xl font-extrabold text-slate-900">{formatRupiah(recapData.totalModal)}</h4>
+            <p className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter bg-blue-50 self-start px-2 py-0.5 rounded-full">
+              {recapData.modalCount} Transaksi
+            </p>
+          </div>
+          <div className="mt-4 pt-4 border-t border-slate-50">
+            <p className="text-[10px] text-slate-400 font-medium">Total Penambahan Modal</p>
+          </div>
+        </motion.div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 className="text-sm font-bold text-primary uppercase mb-6 tracking-tight">Tren Perbandingan Operasional</h3>
+          <div className="h-[250px]">
+            <Line 
+              data={{
+                labels: recapData.trends.months,
+                datasets: [
+                  {
+                    label: 'Penjualan Telur',
+                    data: recapData.trends.eggData,
+                    borderColor: '#10b981',
+                    borderWidth: 3,
+                    tension: 0.4,
+                    pointRadius: 2,
+                  },
+                  {
+                    label: 'Biaya Pakan',
+                    data: recapData.trends.feedData,
+                    borderColor: '#f43f5e',
+                    borderWidth: 3,
+                    tension: 0.4,
+                    pointRadius: 2,
+                    borderDash: [5, 5]
+                  }
+                ]
+              }}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10, weight: 'bold' } } } },
+                scales: { 
+                  y: { beginAtZero: true, ticks: { font: { size: 9 }, callback: (v) => formatRupiah(Number(v)).split(',')[0] } },
+                  x: { ticks: { font: { size: 9 } } }
+                }
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+          <h3 className="text-sm font-bold text-primary uppercase mb-4 tracking-tight">Rasio Laba/Rugi Pakan vs Telur</h3>
+          <div className="flex-1 flex flex-col items-center justify-center gap-6">
+             <div className="text-center">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Efficiency Ratio</span>
+                <span className={cn(
+                  "text-3xl font-black",
+                  recapData.totalEggSales > recapData.totalFeedExpenses ? "text-emerald-600" : "text-rose-600"
+                )}>
+                  {recapData.totalFeedExpenses > 0 
+                    ? ((recapData.totalEggSales / recapData.totalFeedExpenses) * 100).toFixed(1)
+                    : '100'
+                  }%
+                </span>
+             </div>
+             <div className="w-full space-y-4">
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[10px] font-bold uppercase text-slate-500">
+                    <span>Penjualan</span>
+                    <span>{formatRupiah(recapData.totalEggSales)}</span>
+                  </div>
+                  <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-500 rounded-full" style={{ width: '100%' }}></div>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[10px] font-bold uppercase text-slate-500">
+                    <span>Pakan</span>
+                    <span>{formatRupiah(recapData.totalFeedExpenses)}</span>
+                  </div>
+                  <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-rose-500 rounded-full" style={{ width: `${Math.min(100, (recapData.totalFeedExpenses/recapData.totalEggSales)*100)}%` }}></div>
+                  </div>
+                </div>
+             </div>
+             <p className="text-[10px] text-center text-slate-400 italic">
+               Jika rasio di atas 100%, penjualan telur berhasil menutupi biaya pakan.
+             </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
   const now = new Date();
 
@@ -448,12 +671,11 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
       </div>
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {[
           { label: 'Total Pemasukan', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
           { label: 'Total Pengeluaran', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
           { label: 'Saldo Kas', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Total Rekapan', value: `${stats.count} Transaksi`, icon: FileText, color: 'text-accent', bg: 'bg-white', border: 'border-slate-200', isLabel: true },
         ].map((stat, i) => (
           <motion.div
             key={i}
@@ -467,7 +689,7 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
               <stat.icon className={cn("w-4 h-4", stat.color)} />
             </div>
             <p className={cn("text-xl font-extrabold truncate text-slate-900")}>
-              {stat.isLabel ? stat.value : formatRupiah(Number(stat.value))}
+              {formatRupiah(Number(stat.value))}
             </p>
           </motion.div>
         ))}
@@ -1162,6 +1384,7 @@ export default function App() {
 
         <section>
           {activeTab === 'dashboard' && <Dashboard transactions={transactions} />}
+          {activeTab === 'recap' && <SpecialRecap transactions={transactions} />}
           {activeTab === 'inflow' && (
             <TransactionManager 
               type={TransactionType.INCOME} 
