@@ -25,6 +25,7 @@ import {
   Wallet,
   Calendar,
   ChevronLeft,
+  ChevronDown,
   ClipboardList,
   FileDown
 } from 'lucide-react';
@@ -45,7 +46,24 @@ import {
   Filler 
 } from 'chart.js';
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
-import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval, parseISO } from 'date-fns';
+import { 
+  format, 
+  subMonths, 
+  subWeeks,
+  subYears,
+  startOfDay,
+  endOfDay,
+  startOfWeek, 
+  endOfWeek, 
+  startOfMonth, 
+  endOfMonth, 
+  startOfYear,
+  endOfYear,
+  isWithinInterval, 
+  parseISO,
+  isAfter,
+  isBefore
+} from 'date-fns';
 import { id } from 'date-fns/locale';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -362,6 +380,15 @@ const LoginModal = ({ isOpen, onClose, onLogin }: { isOpen: boolean, onClose: ()
 // --- Page Components ---
 
 const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+
+  const filteredRecapTransactions = useMemo(() => {
+    if (!selectedCategory) return [];
+    return transactions
+      .filter(t => t.category === selectedCategory)
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [transactions, selectedCategory]);
+
   const recapData = useMemo(() => {
     // Penjualan Telur (Income)
     const eggSales = transactions.filter(t => t.category === 'Penjualan Telur' && t.type === TransactionType.INCOME);
@@ -371,6 +398,10 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
     const feedExpenses = transactions.filter(t => t.category === 'Pakan Ternak' && t.type === TransactionType.EXPENSE);
     const totalFeedExpenses = feedExpenses.reduce((sum, t) => sum + t.amount, 0);
 
+    // Bibit Ayam (Expense)
+    const chickExpenses = transactions.filter(t => t.category === 'Pembelian Bibit Ayam' && t.type === TransactionType.EXPENSE);
+    const totalChickExpenses = chickExpenses.reduce((sum, t) => sum + t.amount, 0);
+
     // Modal (Income)
     const modalIncome = transactions.filter(t => t.category === 'Modal' && t.type === TransactionType.INCOME);
     const totalModal = modalIncome.reduce((sum, t) => sum + t.amount, 0);
@@ -379,6 +410,7 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
     const months = [];
     const eggData = [];
     const feedData = [];
+    const chickData = [];
     const modalData = [];
     const now = new Date();
 
@@ -393,33 +425,100 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
 
       eggData.push(mTransactions.filter(t => t.category === 'Penjualan Telur').reduce((s, t) => s + t.amount, 0));
       feedData.push(mTransactions.filter(t => t.category === 'Pakan Ternak').reduce((s, t) => s + t.amount, 0));
+      chickData.push(mTransactions.filter(t => t.category === 'Pembelian Bibit Ayam').reduce((s, t) => s + t.amount, 0));
       modalData.push(mTransactions.filter(t => t.category === 'Modal').reduce((s, t) => s + t.amount, 0));
     }
 
     return {
       totalEggSales,
       totalFeedExpenses,
+      totalChickExpenses,
       totalModal,
       eggSalesCount: eggSales.length,
       feedCount: feedExpenses.length,
+      chickCount: chickExpenses.length,
       modalCount: modalIncome.length,
-      trends: { months, eggData, feedData, modalData }
+      trends: { months, eggData, feedData, chickData, modalData }
     };
   }, [transactions]);
+
+  if (selectedCategory) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-4">
+          <button 
+            onClick={() => setSelectedCategory(null)}
+            className="p-2 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors shadow-sm group"
+          >
+            <ChevronLeft className="w-5 h-5 text-slate-600 group-hover:-translate-x-0.5 transition-transform" />
+          </button>
+          <div>
+            <h2 className="text-xl font-bold text-slate-800">Laporan {selectedCategory}</h2>
+            <p className="text-slate-500 text-xs font-medium">Berdasarkan seluruh riwayat transaksi</p>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200">
+                  <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Tanggal</th>
+                  <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Keterangan</th>
+                  <th className="px-6 py-4 text-right text-[10px] font-bold text-slate-400 uppercase tracking-widest">Jumlah</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRecapTransactions.map((t) => (
+                  <tr key={t.id} className="hover:bg-slate-50/50 transition-colors">
+                    <td className="px-6 py-4">
+                      <span className="text-sm font-bold text-slate-700">{format(parseISO(t.date), 'dd MMMM yyyy', { locale: id })}</span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <p className="text-sm text-slate-600 font-medium">{t.description || '-'}</p>
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <span className={cn(
+                        "text-sm font-black",
+                        t.type === TransactionType.INCOME ? "text-emerald-600" : "text-rose-600"
+                      )}>
+                        {t.type === TransactionType.INCOME ? '+' : '-'} {formatRupiah(t.amount)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {filteredRecapTransactions.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-6 py-12 text-center">
+                      <div className="flex flex-col items-center gap-2 opacity-20">
+                        <FileText className="w-12 h-12" />
+                        <p className="text-sm font-bold uppercase tracking-widest">Tidak ada data</p>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-1">
         <h2 className="text-xl font-bold text-slate-800">Rekap Khusus Keuangan</h2>
-        <p className="text-slate-500 text-xs font-medium">Ringkasan cepat untuk operasional utama peternakan</p>
+        <p className="text-slate-500 text-xs font-medium">Ringkasan cepat untuk operasional utama peternakan (Klik kartu untuk detail)</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {/* Egg Sales Card */}
         <motion.div 
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white p-6 rounded-2xl border border-emerald-100 shadow-sm relative overflow-hidden group"
+          onClick={() => setSelectedCategory('Penjualan Telur')}
+          className="bg-white p-6 rounded-2xl border border-emerald-100 shadow-sm relative overflow-hidden group cursor-pointer hover:border-emerald-300 hover:shadow-md transition-all"
         >
           <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
             <TrendingUp className="w-24 h-24 text-emerald-600" />
@@ -428,16 +527,19 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
             <div className="p-2 bg-emerald-50 rounded-lg">
               <ArrowUpRight className="w-5 h-5 text-emerald-600" />
             </div>
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Penjualan Telur</span>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest text-[9px]">Penjualan Telur</span>
           </div>
           <div className="flex flex-col gap-1">
             <h4 className="text-2xl font-extrabold text-slate-900">{formatRupiah(recapData.totalEggSales)}</h4>
-            <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-tighter bg-emerald-50 self-start px-2 py-0.5 rounded-full">
-              {recapData.eggSalesCount} Transaksi
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-tighter bg-emerald-50 self-start px-2 py-0.5 rounded-full">
+                {recapData.eggSalesCount} Transaksi
+              </p>
+              <ChevronDown className="w-3 h-3 text-emerald-300 -rotate-90" />
+            </div>
           </div>
           <div className="mt-4 pt-4 border-t border-slate-50">
-            <p className="text-[10px] text-slate-400 font-medium">Total Akumulasi Pendapatan Telur</p>
+            <p className="text-[10px] text-slate-400 font-medium">Klik untuk laporan lengkap</p>
           </div>
         </motion.div>
 
@@ -446,7 +548,8 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="bg-white p-6 rounded-2xl border border-rose-100 shadow-sm relative overflow-hidden group"
+          onClick={() => setSelectedCategory('Pakan Ternak')}
+          className="bg-white p-6 rounded-2xl border border-rose-100 shadow-sm relative overflow-hidden group cursor-pointer hover:border-rose-300 hover:shadow-md transition-all"
         >
           <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
             <TrendingDown className="w-24 h-24 text-rose-600" />
@@ -455,16 +558,50 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
             <div className="p-2 bg-rose-50 rounded-lg">
               <ArrowDownRight className="w-5 h-5 text-rose-600" />
             </div>
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Pakan Ternak</span>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest text-[9px]">Pakan Ternak</span>
           </div>
           <div className="flex flex-col gap-1">
             <h4 className="text-2xl font-extrabold text-slate-900">{formatRupiah(recapData.totalFeedExpenses)}</h4>
-            <p className="text-[10px] font-bold text-rose-600 uppercase tracking-tighter bg-rose-50 self-start px-2 py-0.5 rounded-full">
-              {recapData.feedCount} Transaksi
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-[10px] font-bold text-rose-600 uppercase tracking-tighter bg-rose-50 self-start px-2 py-0.5 rounded-full">
+                {recapData.feedCount} Transaksi
+              </p>
+              <ChevronDown className="w-3 h-3 text-rose-300 -rotate-90" />
+            </div>
           </div>
           <div className="mt-4 pt-4 border-t border-slate-50">
-            <p className="text-[10px] text-slate-400 font-medium">Total Biaya Operasional Pakan</p>
+            <p className="text-[10px] text-slate-400 font-medium">Klik untuk laporan lengkap</p>
+          </div>
+        </motion.div>
+
+        {/* Chick Purchase Card */}
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          onClick={() => setSelectedCategory('Pembelian Bibit Ayam')}
+          className="bg-white p-6 rounded-2xl border border-amber-100 shadow-sm relative overflow-hidden group cursor-pointer hover:border-amber-300 hover:shadow-md transition-all"
+        >
+          <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
+            <Plus className="w-24 h-24 text-amber-600" />
+          </div>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-amber-50 rounded-lg">
+              <TrendingDown className="w-5 h-5 text-amber-600" />
+            </div>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest text-[9px]">Bibit Ayam</span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <h4 className="text-2xl font-extrabold text-slate-900">{formatRupiah(recapData.totalChickExpenses)}</h4>
+            <div className="flex items-center gap-2">
+              <p className="text-[10px] font-bold text-amber-600 uppercase tracking-tighter bg-amber-50 self-start px-2 py-0.5 rounded-full">
+                {recapData.chickCount} Transaksi
+              </p>
+              <ChevronDown className="w-3 h-3 text-amber-300 -rotate-90" />
+            </div>
+          </div>
+          <div className="mt-4 pt-4 border-t border-slate-50">
+            <p className="text-[10px] text-slate-400 font-medium">Klik untuk laporan lengkap</p>
           </div>
         </motion.div>
 
@@ -472,8 +609,9 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
         <motion.div 
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm relative overflow-hidden group"
+          transition={{ delay: 0.3 }}
+          onClick={() => setSelectedCategory('Modal')}
+          className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm relative overflow-hidden group cursor-pointer hover:border-blue-300 hover:shadow-md transition-all"
         >
           <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
             <Wallet className="w-24 h-24 text-blue-600" />
@@ -482,16 +620,19 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
             <div className="p-2 bg-blue-50 rounded-lg">
               <TrendingUp className="w-5 h-5 text-blue-600" />
             </div>
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Modal (Investasi)</span>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest text-[9px]">Modal (Investasi)</span>
           </div>
           <div className="flex flex-col gap-1">
             <h4 className="text-2xl font-extrabold text-slate-900">{formatRupiah(recapData.totalModal)}</h4>
-            <p className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter bg-blue-50 self-start px-2 py-0.5 rounded-full">
-              {recapData.modalCount} Transaksi
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter bg-blue-50 self-start px-2 py-0.5 rounded-full">
+                {recapData.modalCount} Transaksi
+              </p>
+              <ChevronDown className="w-3 h-3 text-blue-300 -rotate-90" />
+            </div>
           </div>
           <div className="mt-4 pt-4 border-t border-slate-50">
-            <p className="text-[10px] text-slate-400 font-medium">Total Penambahan Modal</p>
+            <p className="text-[10px] text-slate-400 font-medium">Klik untuk laporan lengkap</p>
           </div>
         </motion.div>
       </div>
@@ -520,6 +661,15 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
                     tension: 0.4,
                     pointRadius: 2,
                     borderDash: [5, 5]
+                  },
+                  {
+                    label: 'Bibit Ayam',
+                    data: recapData.trends.chickData,
+                    borderColor: '#f59e0b',
+                    borderWidth: 3,
+                    tension: 0.4,
+                    pointRadius: 2,
+                    borderDash: [2, 2]
                   }
                 ]
               }}
@@ -583,21 +733,59 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
 
 const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
   const now = new Date();
+  const [filterType, setFilterType] = useState<'all' | 'weekly' | 'monthly' | 'yearly' | 'custom'>('all');
+  const [customStart, setCustomStart] = useState(format(startOfMonth(now), 'yyyy-MM-dd'));
+  const [customEnd, setCustomEnd] = useState(format(now, 'yyyy-MM-dd'));
+
+  const filteredTransactions = useMemo(() => {
+    if (filterType === 'all') return transactions;
+    
+    return transactions.filter(t => {
+      const d = parseISO(t.date);
+      switch (filterType) {
+        case 'weekly':
+          return isWithinInterval(d, { 
+            start: startOfWeek(now, { weekStartsOn: 1 }), 
+            end: endOfWeek(now, { weekStartsOn: 1 }) 
+          });
+        case 'monthly':
+          return isWithinInterval(d, { 
+            start: startOfMonth(now), 
+            end: endOfMonth(now) 
+          });
+        case 'yearly':
+          return isWithinInterval(d, { 
+            start: startOfYear(now), 
+            end: endOfYear(now) 
+          });
+        case 'custom':
+          try {
+            const start = startOfDay(parseISO(customStart));
+            const end = endOfDay(parseISO(customEnd));
+            return isWithinInterval(d, { start, end });
+          } catch {
+            return true;
+          }
+        default:
+          return true;
+      }
+    });
+  }, [transactions, filterType, customStart, customEnd]);
 
   const stats = useMemo(() => {
-    const income = transactions
-      .filter(t => t.type === TransactionType.INCOME)
+    const income = filteredTransactions
+      .filter(t => t.type === TransactionType.INCOME && t.category === 'Penjualan Telur')
       .reduce((sum, t) => sum + t.amount, 0);
-    const expense = transactions
-      .filter(t => t.type === TransactionType.EXPENSE)
+    const expense = filteredTransactions
+      .filter(t => t.type === TransactionType.EXPENSE && t.category === 'Pakan Ternak')
       .reduce((sum, t) => sum + t.amount, 0);
     return {
       income,
       expense,
       balance: income - expense,
-      count: transactions.length
+      count: filteredTransactions.length
     };
-  }, [transactions]);
+  }, [filteredTransactions]);
 
   // Chart Data preparation
   const monthlyData = useMemo(() => {
@@ -627,9 +815,9 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
 
   const expenseBreakdown = useMemo(() => {
     const counts: Record<string, number> = {};
-    const allExpenses = transactions.filter(t => t.type === TransactionType.EXPENSE);
+    const filteredExpenses = filteredTransactions.filter(t => t.type === TransactionType.EXPENSE);
     
-    allExpenses.forEach(t => {
+    filteredExpenses.forEach(t => {
       counts[t.category] = (counts[t.category] || 0) + t.amount;
     });
 
@@ -644,7 +832,7 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
         borderWidth: 0,
       }]
     };
-  }, [transactions]);
+  }, [filteredTransactions]);
 
   const summaryChartData = useMemo(() => {
     return {
@@ -657,6 +845,16 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
     };
   }, [stats]);
 
+  const filterLabel = useMemo(() => {
+    switch(filterType) {
+      case 'all': return 'Semua Waktu';
+      case 'weekly': return 'Minggu Ini';
+      case 'monthly': return 'Bulan Ini';
+      case 'yearly': return 'Tahun Ini';
+      case 'custom': return `${format(parseISO(customStart), 'dd/MM')} - ${format(parseISO(customEnd), 'dd/MM')}`;
+    }
+  }, [filterType, customStart, customEnd]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -664,28 +862,77 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
           <h2 className="text-xl font-bold text-slate-800">Ringkasan Keuangan</h2>
           <p className="text-slate-500 text-xs">Selamat datang kembali, Manajer Kandang</p>
         </div>
-        <div className="bg-white border border-slate-200 px-4 py-2 rounded-lg shadow-sm flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-primary" />
-          <span className="text-slate-700 font-bold text-sm">Semua Transaksi</span>
+        
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+            {[
+              { id: 'all', label: 'Semua' },
+              { id: 'weekly', label: 'Mingguan' },
+              { id: 'monthly', label: 'Bulanan' },
+              { id: 'yearly', label: 'Tahunan' },
+              { id: 'custom', label: 'Kustom' },
+            ].map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setFilterType(f.id as any)}
+                className={cn(
+                  "px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all",
+                  filterType === f.id 
+                    ? "bg-white text-primary shadow-sm" 
+                    : "text-slate-500 hover:text-slate-700 hover:bg-slate-50"
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <AnimatePresence>
+            {filterType === 'custom' && (
+              <motion.div 
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+                className="flex items-center gap-2"
+              >
+                <input 
+                  type="date"
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                  className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all"
+                />
+                <span className="text-slate-400 text-[10px] font-bold">sampai</span>
+                <input 
+                  type="date"
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                  className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {[
-          { label: 'Total Pemasukan', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Total Pengeluaran', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Saldo Kas', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Penjualan Telur', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Biaya Pakan', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Saldo Operasional', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
         ].map((stat, i) => (
           <motion.div
             key={i}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.1 }}
-            className={cn("p-5 rounded-xl border flex flex-col gap-1 shadow-sm", stat.bg, stat.border)}
+            className={cn("p-5 rounded-xl border flex flex-col gap-1 shadow-sm relative overflow-hidden group", stat.bg, stat.border)}
           >
+            <div className="absolute top-0 right-0 p-2 opacity-[0.03] group-hover:opacity-[0.07] transition-opacity">
+               <stat.icon className="w-16 h-16" />
+            </div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{stat.label}</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{stat.label} ({filterLabel})</span>
               <stat.icon className={cn("w-4 h-4", stat.color)} />
             </div>
             <p className={cn("text-xl font-extrabold truncate text-slate-900")}>
@@ -743,7 +990,7 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
         </div>
 
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-          <h3 className="text-sm font-bold text-primary mb-6 uppercase tracking-tight">Perbandingan Keuangan</h3>
+          <h3 className="text-sm font-bold text-primary mb-6 uppercase tracking-tight">Perbandingan ({filterLabel})</h3>
           <div className="h-[280px] flex items-center justify-center relative">
             {stats.income > 0 || stats.expense > 0 ? (
               <>
@@ -765,15 +1012,15 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
                     }
                   }}
                 />
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none mb-8">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">Akumulasi</span>
-                  <span className="text-lg font-extrabold text-primary">Semua Transaksi</span>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none mb-8 text-center px-4">
+                  <span className="text-[9px] font-bold text-slate-400 uppercase leading-tight">Ringkasan</span>
+                  <span className="text-sm font-extrabold text-primary truncate w-full">{filterLabel}</span>
                 </div>
               </>
             ) : (
               <div className="flex flex-col items-center gap-2 text-slate-300">
                 <TrendingDown className="w-12 h-12 opacity-20" />
-                <p className="text-[10px] font-bold uppercase tracking-widest text-center">Belum ada data<br/>transaksi</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-center">Tidak ada data di<br/>periode ini</p>
               </div>
             )}
           </div>
