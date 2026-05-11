@@ -195,11 +195,11 @@ const Sidebar = ({ activeTab, setActiveTab, user, onLogout, onOpenLogin }: {
   onOpenLogin: () => void
 }) => {
   const menuItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'reports', label: 'Laporan', icon: FileText },
     { id: 'recap', label: 'Rekap Keuangan', icon: ClipboardList },
     { id: 'inflow', label: 'Pemasukan', icon: TrendingUp },
     { id: 'outflow', label: 'Pengeluaran', icon: TrendingDown },
-    { id: 'reports', label: 'Laporan', icon: FileText },
+    { id: 'dashboard', label: 'Curva', icon: LayoutDashboard },
   ];
 
   return (
@@ -774,10 +774,10 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
 
   const stats = useMemo(() => {
     const income = filteredTransactions
-      .filter(t => t.type === TransactionType.INCOME && t.category === 'Penjualan Telur')
+      .filter(t => t.type === TransactionType.INCOME)
       .reduce((sum, t) => sum + t.amount, 0);
     const expense = filteredTransactions
-      .filter(t => t.type === TransactionType.EXPENSE && t.category === 'Pakan Ternak')
+      .filter(t => t.type === TransactionType.EXPENSE)
       .reduce((sum, t) => sum + t.amount, 0);
     return {
       income,
@@ -859,7 +859,7 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-800">Ringkasan Keuangan</h2>
+          <h2 className="text-xl font-bold text-slate-800">Curva Keuangan</h2>
           <p className="text-slate-500 text-xs">Selamat datang kembali, Manajer Kandang</p>
         </div>
         
@@ -917,9 +917,9 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {[
-          { label: 'Penjualan Telur', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Biaya Pakan', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
-          { label: 'Saldo Operasional', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Total Pemasukan', value: stats.income, icon: ArrowUpRight, color: 'text-emerald-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Total Pengeluaran', value: stats.expense, icon: ArrowDownRight, color: 'text-rose-600', bg: 'bg-white', border: 'border-slate-200' },
+          { label: 'Saldo Kas', value: stats.balance, icon: Wallet, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
         ].map((stat, i) => (
           <motion.div
             key={i}
@@ -1282,22 +1282,65 @@ const TransactionManager = ({
 };
 
 const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
-  const [startDate, setStartDate] = useState(format(subMonths(new Date(), 1), 'yyyy-MM-dd'));
-  const [endDate, setEndDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const now = new Date();
+  const [filterType, setFilterType] = useState<'all' | 'weekly' | 'monthly' | 'yearly' | 'custom'>('all');
+  const [startDate, setStartDate] = useState(format(startOfMonth(now), 'yyyy-MM-dd'));
+  const [endDate, setEndDate] = useState(format(now, 'yyyy-MM-dd'));
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredData = useMemo(() => {
-    const start = parseISO(startDate);
-    const end = parseISO(endDate);
-    
     return transactions.filter(t => {
       const d = parseISO(t.date);
-      const isDateInRange = isWithinInterval(d, { start, end });
+      let isDateInRange = true;
+
+      if (filterType !== 'all') {
+        let start: Date;
+        let end: Date;
+
+        switch (filterType) {
+          case 'weekly':
+            start = startOfWeek(now, { weekStartsOn: 1 });
+            end = endOfWeek(now, { weekStartsOn: 1 });
+            break;
+          case 'monthly':
+            start = startOfMonth(now);
+            end = endOfMonth(now);
+            break;
+          case 'yearly':
+            start = startOfYear(now);
+            end = endOfYear(now);
+            break;
+          case 'custom':
+            start = startOfDay(parseISO(startDate));
+            end = endOfDay(parseISO(endDate));
+            break;
+          default:
+            start = startOfDay(now);
+            end = endOfDay(now);
+        }
+        
+        try {
+          isDateInRange = isWithinInterval(d, { start, end });
+        } catch {
+          isDateInRange = true;
+        }
+      }
+
       const matchesSearch = t.category.toLowerCase().includes(searchQuery.toLowerCase()) || 
                            t.description.toLowerCase().includes(searchQuery.toLowerCase());
       return isDateInRange && matchesSearch;
     }).sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, startDate, endDate, searchQuery]);
+  }, [transactions, filterType, startDate, endDate, searchQuery]);
+
+  const reportPeriodLabel = useMemo(() => {
+    switch(filterType) {
+      case 'all': return 'Semua Waktu';
+      case 'weekly': return `Minggu Ini (${format(startOfWeek(now, { weekStartsOn: 1 }), 'dd/MM')} - ${format(endOfWeek(now, { weekStartsOn: 1 }), 'dd/MM')})`;
+      case 'monthly': return `Bulan Ini (${format(now, 'MMMM yyyy', { locale: id })})`;
+      case 'yearly': return `Tahun Ini (${format(now, 'yyyy')})`;
+      case 'custom': return `${format(parseISO(startDate), 'dd MMM yy')} s/d ${format(parseISO(endDate), 'dd MMM yy')}`;
+    }
+  }, [filterType, startDate, endDate]);
 
   const summary = useMemo(() => {
     const income = filteredData.filter(t => t.type === TransactionType.INCOME).reduce((s, t) => s + t.amount, 0);
@@ -1321,7 +1364,7 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `laporan_keuangan_${startDate}_to_${endDate}.csv`);
+    link.setAttribute("download", `laporan_keuangan_${reportPeriodLabel.replace(/ /g, '_')}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1337,7 +1380,7 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
     
     doc.setFontSize(10);
     doc.setTextColor(100);
-    doc.text(`Periode: ${startDate} s/d ${endDate}`, 14, 28);
+    doc.text(`Periode: ${reportPeriodLabel}`, 14, 28);
     doc.text(`Dicetak pada: ${format(new Date(), 'dd MMMM yyyy HH:mm')}`, 14, 33);
 
     // Summary Section
@@ -1378,7 +1421,7 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
       }
     });
 
-    doc.save(`laporan_elba_farm_${startDate}_${endDate}.pdf`);
+    doc.save(`laporan_elba_farm_${reportPeriodLabel.replace(/ /g, '_')}.pdf`);
   };
 
   return (
@@ -1407,25 +1450,62 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
       </div>
 
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-        <div className="flex flex-col lg:flex-row items-end gap-4 mb-8">
-          <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="w-full">
-              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Dari Tanggal</label>
-              <input 
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-4 focus:ring-primary/5 text-sm font-medium transition-all"
-              />
-            </div>
-            <div className="w-full">
-              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Sampai Tanggal</label>
-              <input 
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-4 focus:ring-primary/5 text-sm font-medium transition-all"
-              />
+        <div className="flex flex-col lg:flex-row items-end gap-6 mb-8">
+          <div className="flex-1 w-full">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3 ml-1">Rentang Laporan</label>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                {[
+                  { id: 'all', label: 'Semua' },
+                  { id: 'weekly', label: 'Mingguan' },
+                  { id: 'monthly', label: 'Bulanan' },
+                  { id: 'yearly', label: 'Tahunan' },
+                  { id: 'custom', label: 'Kustom' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setFilterType(f.id as any)}
+                    className={cn(
+                      "px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all",
+                      filterType === f.id 
+                        ? "bg-white text-primary shadow-sm" 
+                        : "text-slate-500 hover:text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <AnimatePresence>
+                {filterType === 'custom' && (
+                  <motion.div 
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -10 }}
+                    className="flex items-center gap-2"
+                  >
+                    <input 
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all font-bold"
+                    />
+                    <span className="text-slate-400 text-[10px] font-bold">s/d</span>
+                    <input 
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all font-bold"
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              {filterType !== 'custom' && filterType !== 'all' && (
+                <span className="text-[10px] font-bold text-primary bg-primary/5 px-3 py-1.5 rounded-lg border border-primary/10">
+                  {reportPeriodLabel}
+                </span>
+              )}
             </div>
           </div>
           <div className="flex-1 w-full">
