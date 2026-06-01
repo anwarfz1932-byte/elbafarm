@@ -381,13 +381,46 @@ const LoginModal = ({ isOpen, onClose, onLogin }: { isOpen: boolean, onClose: ()
 
 const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [recapMonth, setRecapMonth] = useState<number | 'all'>('all');
+  const [recapYear, setRecapYear] = useState<number>(new Date().getFullYear());
+
+  const monthsList = useMemo(() => [
+    { value: 'all', label: 'Semua Bulan' },
+    { value: 0, label: 'Januari' },
+    { value: 1, label: 'Februari' },
+    { value: 2, label: 'Maret' },
+    { value: 3, label: 'April' },
+    { value: 4, label: 'Mei' },
+    { value: 5, label: 'Juni' },
+    { value: 6, label: 'Juli' },
+    { value: 7, label: 'Agustus' },
+    { value: 8, label: 'September' },
+    { value: 9, label: 'Oktober' },
+    { value: 10, label: 'November' },
+    { value: 11, label: 'Desember' },
+  ], []);
+
+  useEffect(() => {
+    setRecapMonth('all');
+  }, [selectedCategory]);
 
   const filteredRecapTransactions = useMemo(() => {
     if (!selectedCategory) return [];
     return transactions
-      .filter(t => t.category === selectedCategory)
+      .filter(t => {
+        if (t.category !== selectedCategory) return false;
+        if (recapMonth !== 'all') {
+          const td = parseISO(t.date);
+          return td.getMonth() === recapMonth && td.getFullYear() === recapYear;
+        }
+        return true;
+      })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [transactions, selectedCategory]);
+  }, [transactions, selectedCategory, recapMonth, recapYear]);
+
+  const totalFilteredAmount = useMemo(() => {
+    return filteredRecapTransactions.reduce((sum, t) => sum + t.amount, 0);
+  }, [filteredRecapTransactions]);
 
   const recapData = useMemo(() => {
     // Penjualan Telur (Income)
@@ -445,16 +478,76 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
   if (selectedCategory) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center gap-4">
-          <button 
-            onClick={() => setSelectedCategory(null)}
-            className="p-2 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors shadow-sm group"
-          >
-            <ChevronLeft className="w-5 h-5 text-slate-600 group-hover:-translate-x-0.5 transition-transform" />
-          </button>
-          <div>
-            <h2 className="text-xl font-bold text-slate-800">Laporan {selectedCategory}</h2>
-            <p className="text-slate-500 text-xs font-medium">Berdasarkan seluruh riwayat transaksi</p>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => setSelectedCategory(null)}
+              className="p-2 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors shadow-sm group"
+            >
+              <ChevronLeft className="w-5 h-5 text-slate-600 group-hover:-translate-x-0.5 transition-transform" />
+            </button>
+            <div>
+              <h2 className="text-xl font-bold text-slate-800">Laporan {selectedCategory}</h2>
+              <p className="text-slate-500 text-xs font-medium">
+                {recapMonth === 'all' 
+                  ? 'Berdasarkan seluruh riwayat transaksi' 
+                  : `Berdasarkan data bulan ${monthsList.find(m => m.value === recapMonth)?.label} ${recapYear}`
+                }
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={recapMonth}
+              onChange={(e) => setRecapMonth(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all cursor-pointer text-slate-700 shadow-sm"
+            >
+              {monthsList.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={recapYear}
+              onChange={(e) => setRecapYear(Number(e.target.value))}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all cursor-pointer text-slate-700 shadow-sm"
+            >
+              {Array.from({ length: 7 }, (_, i) => new Date().getFullYear() - 3 + i).map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Stats Summary Panel for Filtered View */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Transaksi ({recapMonth === 'all' ? 'Semua' : monthsList.find(m => m.value === recapMonth)?.label})</p>
+              <h3 className="text-xl font-bold text-slate-800 mt-1">{filteredRecapTransactions.length} Transaksi</h3>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl">
+              <ClipboardList className="w-5 h-5 text-slate-500" />
+            </div>
+          </div>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Nominal ({recapMonth === 'all' ? 'Semua' : monthsList.find(m => m.value === recapMonth)?.label})</p>
+              <h3 className={cn(
+                "text-xl font-bold mt-1",
+                selectedCategory === 'Penjualan Telur' || selectedCategory === 'Modal' ? "text-emerald-600" : "text-rose-600"
+              )}>
+                {formatRupiah(totalFilteredAmount)}
+              </h3>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl">
+              <Wallet className="w-5 h-5 text-slate-500" />
+            </div>
           </div>
         </div>
 
@@ -733,9 +826,27 @@ const SpecialRecap = ({ transactions }: { transactions: Transaction[] }) => {
 
 const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
   const now = new Date();
-  const [filterType, setFilterType] = useState<'all' | 'weekly' | 'monthly' | 'yearly' | 'custom'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'monthly' | 'yearly' | 'custom'>('all');
   const [customStart, setCustomStart] = useState(format(startOfMonth(now), 'yyyy-MM-dd'));
   const [customEnd, setCustomEnd] = useState(format(now, 'yyyy-MM-dd'));
+
+  const monthsList = useMemo(() => [
+    { value: 0, label: 'Januari' },
+    { value: 1, label: 'Februari' },
+    { value: 2, label: 'Maret' },
+    { value: 3, label: 'April' },
+    { value: 4, label: 'Mei' },
+    { value: 5, label: 'Juni' },
+    { value: 6, label: 'Juli' },
+    { value: 7, label: 'Agustus' },
+    { value: 8, label: 'September' },
+    { value: 9, label: 'Oktober' },
+    { value: 10, label: 'November' },
+    { value: 11, label: 'Desember' },
+  ], []);
+
+  const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth());
+  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
 
   const filteredTransactions = useMemo(() => {
     if (filterType === 'all') return transactions;
@@ -743,21 +854,22 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
     return transactions.filter(t => {
       const d = parseISO(t.date);
       switch (filterType) {
-        case 'weekly':
-          return isWithinInterval(d, { 
-            start: startOfWeek(now, { weekStartsOn: 1 }), 
-            end: endOfWeek(now, { weekStartsOn: 1 }) 
-          });
         case 'monthly':
-          return isWithinInterval(d, { 
-            start: startOfMonth(now), 
-            end: endOfMonth(now) 
-          });
+          {
+            const targetMonthDate = new Date(selectedYear, selectedMonth, 1);
+            return isWithinInterval(d, { 
+              start: startOfMonth(targetMonthDate), 
+              end: endOfMonth(targetMonthDate) 
+            });
+          }
         case 'yearly':
-          return isWithinInterval(d, { 
-            start: startOfYear(now), 
-            end: endOfYear(now) 
-          });
+          {
+            const targetYearDate = new Date(selectedYear, 0, 1);
+            return isWithinInterval(d, { 
+              start: startOfYear(targetYearDate), 
+              end: endOfYear(targetYearDate) 
+            });
+          }
         case 'custom':
           try {
             const start = startOfDay(parseISO(customStart));
@@ -770,7 +882,7 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
           return true;
       }
     });
-  }, [transactions, filterType, customStart, customEnd]);
+  }, [transactions, filterType, customStart, customEnd, selectedMonth, selectedYear]);
 
   const stats = useMemo(() => {
     const income = filteredTransactions
@@ -848,12 +960,11 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
   const filterLabel = useMemo(() => {
     switch(filterType) {
       case 'all': return 'Semua Waktu';
-      case 'weekly': return 'Minggu Ini';
-      case 'monthly': return 'Bulan Ini';
-      case 'yearly': return 'Tahun Ini';
+      case 'monthly': return `Bulan ${monthsList[selectedMonth].label} ${selectedYear}`;
+      case 'yearly': return `Tahun ${selectedYear}`;
       case 'custom': return `${format(parseISO(customStart), 'dd/MM')} - ${format(parseISO(customEnd), 'dd/MM')}`;
     }
-  }, [filterType, customStart, customEnd]);
+  }, [filterType, customStart, customEnd, selectedMonth, selectedYear, monthsList]);
 
   return (
     <div className="space-y-6">
@@ -867,7 +978,6 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
           <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
             {[
               { id: 'all', label: 'Semua' },
-              { id: 'weekly', label: 'Mingguan' },
               { id: 'monthly', label: 'Bulanan' },
               { id: 'yearly', label: 'Tahunan' },
               { id: 'custom', label: 'Kustom' },
@@ -888,6 +998,59 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
           </div>
 
           <AnimatePresence>
+            {filterType === 'monthly' && (
+              <motion.div 
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+                className="flex items-center gap-2 animate-none"
+              >
+                <select
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all cursor-pointer text-slate-700 font-bold"
+                >
+                  {monthsList.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(Number(e.target.value))}
+                  className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all cursor-pointer text-slate-700 font-bold"
+                >
+                  {Array.from({ length: 11 }, (_, i) => now.getFullYear() - 5 + i).map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </motion.div>
+            )}
+
+            {filterType === 'yearly' && (
+              <motion.div 
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+                className="flex items-center gap-2 animate-none"
+              >
+                <select
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(Number(e.target.value))}
+                  className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all cursor-pointer text-slate-700 font-bold"
+                >
+                  {Array.from({ length: 11 }, (_, i) => now.getFullYear() - 5 + i).map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </motion.div>
+            )}
+
             {filterType === 'custom' && (
               <motion.div 
                 initial={{ opacity: 0, x: 20 }}
@@ -899,14 +1062,14 @@ const Dashboard = ({ transactions }: { transactions: Transaction[] }) => {
                   type="date"
                   value={customStart}
                   onChange={(e) => setCustomStart(e.target.value)}
-                  className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all"
+                  className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all text-slate-700"
                 />
                 <span className="text-slate-400 text-[10px] font-bold">sampai</span>
                 <input 
                   type="date"
                   value={customEnd}
                   onChange={(e) => setCustomEnd(e.target.value)}
-                  className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all"
+                  className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:border-primary transition-all text-slate-700"
                 />
               </motion.div>
             )}
@@ -1055,11 +1218,31 @@ const TransactionManager = ({
   const [description, setDescription] = useState('');
 
   // Filtering
-  const [monthFilter, setMonthFilter] = useState(format(new Date(), 'yyyy-MM'));
+  const monthsList = useMemo(() => [
+    { value: 0, label: 'Januari' },
+    { value: 1, label: 'Februari' },
+    { value: 2, label: 'Maret' },
+    { value: 3, label: 'April' },
+    { value: 4, label: 'Mei' },
+    { value: 5, label: 'Juni' },
+    { value: 6, label: 'Juli' },
+    { value: 7, label: 'Agustus' },
+    { value: 8, label: 'September' },
+    { value: 9, label: 'Oktober' },
+    { value: 10, label: 'November' },
+    { value: 11, label: 'Desember' },
+  ], []);
+
+  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth());
+  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   
   const categories = type === TransactionType.INCOME ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const filteredTransactions = transactions
-    .filter(t => t.type === type && t.date.startsWith(monthFilter))
+    .filter(t => {
+      if (t.type !== type) return false;
+      const d = parseISO(t.date);
+      return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
+    })
     .sort((a, b) => b.date.localeCompare(a.date));
 
   const total = filteredTransactions.reduce((sum, t) => sum + t.amount, 0);
@@ -1110,14 +1293,29 @@ const TransactionManager = ({
           <p className="text-slate-500 text-xs">Total rincian transaksi dalam filter ini</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="relative">
-            <Calendar className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input 
-              type="month" 
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:ring-4 focus:ring-primary/5 outline-none font-bold"
-            />
+          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-1">
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(Number(e.target.value))}
+              className="px-2 py-1.5 bg-white border border-slate-200 rounded text-[10px] font-bold outline-none focus:border-primary transition-all cursor-pointer text-slate-700"
+            >
+              {monthsList.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(Number(e.target.value))}
+              className="px-2 py-1.5 bg-white border border-slate-200 rounded text-[10px] font-bold outline-none focus:border-primary transition-all cursor-pointer text-slate-700"
+            >
+              {Array.from({ length: 11 }, (_, i) => new Date().getFullYear() - 5 + i).map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
           </div>
           {canEdit && (
             <button 
@@ -1283,10 +1481,28 @@ const TransactionManager = ({
 
 const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
   const now = new Date();
-  const [filterType, setFilterType] = useState<'all' | 'weekly' | 'monthly' | 'yearly' | 'custom'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'monthly' | 'yearly' | 'custom'>('all');
   const [startDate, setStartDate] = useState(format(startOfMonth(now), 'yyyy-MM-dd'));
   const [endDate, setEndDate] = useState(format(now, 'yyyy-MM-dd'));
   const [searchQuery, setSearchQuery] = useState('');
+
+  const monthsList = useMemo(() => [
+    { value: 0, label: 'Januari' },
+    { value: 1, label: 'Februari' },
+    { value: 2, label: 'Maret' },
+    { value: 3, label: 'April' },
+    { value: 4, label: 'Mei' },
+    { value: 5, label: 'Juni' },
+    { value: 6, label: 'Juli' },
+    { value: 7, label: 'Agustus' },
+    { value: 8, label: 'September' },
+    { value: 9, label: 'Oktober' },
+    { value: 10, label: 'November' },
+    { value: 11, label: 'Desember' },
+  ], []);
+
+  const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth());
+  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
 
   const filteredData = useMemo(() => {
     return transactions.filter(t => {
@@ -1298,17 +1514,19 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
         let end: Date;
 
         switch (filterType) {
-          case 'weekly':
-            start = startOfWeek(now, { weekStartsOn: 1 });
-            end = endOfWeek(now, { weekStartsOn: 1 });
-            break;
           case 'monthly':
-            start = startOfMonth(now);
-            end = endOfMonth(now);
+            {
+              const targetMonthDate = new Date(selectedYear, selectedMonth, 1);
+              start = startOfMonth(targetMonthDate);
+              end = endOfMonth(targetMonthDate);
+            }
             break;
           case 'yearly':
-            start = startOfYear(now);
-            end = endOfYear(now);
+            {
+              const targetYearDate = new Date(selectedYear, 0, 1);
+              start = startOfYear(targetYearDate);
+              end = endOfYear(targetYearDate);
+            }
             break;
           case 'custom':
             start = startOfDay(parseISO(startDate));
@@ -1330,17 +1548,16 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
                            t.description.toLowerCase().includes(searchQuery.toLowerCase());
       return isDateInRange && matchesSearch;
     }).sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, filterType, startDate, endDate, searchQuery]);
+  }, [transactions, filterType, startDate, endDate, searchQuery, selectedMonth, selectedYear]);
 
   const reportPeriodLabel = useMemo(() => {
     switch(filterType) {
       case 'all': return 'Semua Waktu';
-      case 'weekly': return `Minggu Ini (${format(startOfWeek(now, { weekStartsOn: 1 }), 'dd/MM')} - ${format(endOfWeek(now, { weekStartsOn: 1 }), 'dd/MM')})`;
-      case 'monthly': return `Bulan Ini (${format(now, 'MMMM yyyy', { locale: id })})`;
-      case 'yearly': return `Tahun Ini (${format(now, 'yyyy')})`;
+      case 'monthly': return `Bulan ${monthsList[selectedMonth].label} ${selectedYear}`;
+      case 'yearly': return `Tahun ${selectedYear}`;
       case 'custom': return `${format(parseISO(startDate), 'dd MMM yy')} s/d ${format(parseISO(endDate), 'dd MMM yy')}`;
     }
-  }, [filterType, startDate, endDate]);
+  }, [filterType, startDate, endDate, selectedMonth, selectedYear, monthsList]);
 
   const summary = useMemo(() => {
     const income = filteredData.filter(t => t.type === TransactionType.INCOME).reduce((s, t) => s + t.amount, 0);
@@ -1457,7 +1674,6 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
               <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
                 {[
                   { id: 'all', label: 'Semua' },
-                  { id: 'weekly', label: 'Mingguan' },
                   { id: 'monthly', label: 'Bulanan' },
                   { id: 'yearly', label: 'Tahunan' },
                   { id: 'custom', label: 'Kustom' },
@@ -1478,6 +1694,59 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
               </div>
 
               <AnimatePresence>
+                {filterType === 'monthly' && (
+                  <motion.div 
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -10 }}
+                    className="flex items-center gap-2 animate-none"
+                  >
+                    <select
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                      className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all cursor-pointer text-slate-700"
+                    >
+                      {monthsList.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all cursor-pointer text-slate-700"
+                    >
+                      {Array.from({ length: 11 }, (_, i) => now.getFullYear() - 5 + i).map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </motion.div>
+                )}
+
+                {filterType === 'yearly' && (
+                  <motion.div 
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -10 }}
+                    className="flex items-center gap-2 animate-none"
+                  >
+                    <select
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all cursor-pointer text-slate-700"
+                    >
+                      {Array.from({ length: 11 }, (_, i) => now.getFullYear() - 5 + i).map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </motion.div>
+                )}
+
                 {filterType === 'custom' && (
                   <motion.div 
                     initial={{ opacity: 0, x: -10 }}
@@ -1489,19 +1758,19 @@ const ReportPage = ({ transactions }: { transactions: Transaction[] }) => {
                       type="date"
                       value={startDate}
                       onChange={(e) => setStartDate(e.target.value)}
-                      className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all font-bold"
+                      className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all font-bold text-slate-700"
                     />
                     <span className="text-slate-400 text-[10px] font-bold">s/d</span>
                     <input 
                       type="date"
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}
-                      className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all font-bold"
+                      className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold outline-none focus:ring-4 focus:ring-primary/5 transition-all font-bold text-slate-700"
                     />
                   </motion.div>
                 )}
               </AnimatePresence>
-              {filterType !== 'custom' && filterType !== 'all' && (
+              {filterType !== 'custom' && filterType !== 'monthly' && filterType !== 'yearly' && filterType !== 'all' && (
                 <span className="text-[10px] font-bold text-primary bg-primary/5 px-3 py-1.5 rounded-lg border border-primary/10">
                   {reportPeriodLabel}
                 </span>
